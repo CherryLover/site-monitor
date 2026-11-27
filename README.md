@@ -72,6 +72,6 @@ vi .env && chmod 600 .env    # 参照 .env.example
 ./update.sh                  # 之后每次更新也只跑这一句
 ```
 
-- 服务只监听 `127.0.0.1:8700`，由反向代理（nginx-proxy-manager 等）提供 HTTPS。
+- 服务只监听 `127.0.0.1:8700`，由反向代理提供 HTTPS；`deploy/docker-compose.yml` 自带 Traefik label（外部网络 `proxy`），不用 Traefik 的话删掉 `networks`、`labels` 和顶层 `networks` 即可。
 - 数据在 `./data/site-monitor.db`；容器以 uid 10001 运行，`update.sh` 会处理目录权限。
 - `update.sh` 用独立的空 `DOCKER_CONFIG` 匿名拉取公开镜像，不受本机其他 ghcr.io 登录凭证影响。
