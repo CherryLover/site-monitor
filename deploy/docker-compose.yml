@@ -13,3 +13,13 @@ services:
       - ./data:/data
     ports:
       - "127.0.0.1:8700:8700"   # 只对本机开放，由反向代理（Caddy / Nginx）对外提供 HTTPS
+    networks: [default, proxy]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.gdata.rule=Host(`gdata.flyooo.uk`)
+      - traefik.http.routers.gdata.tls.certresolver=letsencrypt
+      - traefik.http.services.gdata.loadbalancer.server.port=8700
+
+networks:
+  proxy:
+    external: true
