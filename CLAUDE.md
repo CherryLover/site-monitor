@@ -19,7 +19,7 @@ site-monitor/
 ├── tests/               假上游 + 接口测试 + Playwright 端到端（见 tests/CLAUDE.md）
 ├── scripts/ci.sh        本地 CI = GitHub Actions 跑的同一个脚本
 ├── .githooks/pre-push   push 前自动跑 scripts/ci.sh
-├── deploy/              服务器上的 docker-compose + update.sh（匿名拉镜像、重建、健康检查）
+├── deploy/              服务器上的 docker-compose + update.sh（手工更新；日常由 CI 的 deploy job 自动上线）
 ├── Dockerfile           运行时镜像（uv，非 root，/data 卷）
 └── .github/workflows/   测试 → main 推送 ghcr.io/cherrylover/site-monitor
 ```
@@ -42,6 +42,7 @@ site-monitor/
 
 ## 变更日志
 
+- 2026-11-28 自动上线：CI 在 image 之后加 deploy job，经 Tailscale（tag:ci 临时节点）SSH 到 docker-test，执行 `/opt/deploy/deploy.sh site-monitor <sha>`；钥匙被 command= 锁死（本仓库独立一把），健康检查失败自动回滚。Dockerfile 健康检查加 `--start-interval=2s`，上线中断从约 40 秒降到几秒。
 - 2026-11-20 静态资源按内容哈希加版本 + import map：修复 Cloudflare 给 JS/CSS 补 4 小时浏览器缓存导致上线后刷新看不到新界面。
 - 2026-11-20 「已处理」改为观察期：每条观察每天用修复前 28 天做基线自动对比，给出 等待数据 / 见效中 / 已验证 / 未见改善 / 复发，永不删除；收录机会 key 改为稳定的 index:sitemap 并快照 URL 范围。
 - 2026-11-20 概览局部刷新；设置页二级菜单 + 站点多维表格 + 拖拽排序（sites.position）；国家维度同步 + 市场缺口规则。
