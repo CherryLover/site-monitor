@@ -2,7 +2,7 @@
 #  fakes.upstream —— 一个进程模拟全部上游：Pocket ID / Umami / Google 全家
 #
 #    /oidc/*     OIDC 提供方：授权页直接带 code 跳回（模拟「用户已登录并同意」）
-#    /umami/*    Umami API：只认 GOOD_UMAMI_KEY
+#    /umami/*    Umami API：只认 GOOD_UMAMI_KEY；单日窗口 + hostname 给 sync.umami 用
 #    /google/*   SA 换 token、Search Console、URL Inspection、PageSpeed、CrUX
 #    /site/*     被监控站点本身（sitemap.xml）
 #
@@ -15,7 +15,7 @@ import hashlib
 import json
 import secrets
 import time
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from urllib.parse import urlencode
 
 from cryptography.hazmat.primitives import hashes, serialization
@@ -90,6 +90,59 @@ INSPECT = {
     "/new/": "URL is unknown to Google",
     "/flaky/": "503",  # 永远 503：验证单个 URL 失败不会拖垮整轮巡检
 }
+
+
+# ---------------------------------------------------------------- Umami 按日数据
+# 单日窗口（sync.umami 用）的确定性数据：每天一样，回填从 UMAMI_BACKFILL_DAYS 天前开始。
+# expanded 的 pageviews / totaltime 返回字符串（真实 API 就是这样）；页面类维度 bounces/totaltime 为 0。
+UMAMI_BACKFILL_DAYS = 4  # daterange.startDate = 今天(UTC) - 4 天 → 首次回填 5 天
+UMAMI_DAY = {"pageviews": 120, "visitors": 50, "visits": 60, "bounces": 25, "totaltime": 3600}
+UMAMI_DIMS = {  # 维度 → [(值, pageviews, visitors, visits)]
+    "path": [("/", 60, 25, 30), ("/docx/", 30, 12, 15), ("/pdf/", 20, 8, 10), ("/guides/", 10, 5, 5)],
+    "entry": [("/", 30, 25, 30), ("/docx/", 15, 12, 15), ("/pdf/", 10, 8, 10)],
+    "referrer": [("google.com", 40, 18, 22), ("chatgpt.com", 10, 4, 5), ("news.ycombinator.com", 6, 3, 3)],
+    "channel": [("organicSearch", 50, 20, 25), ("direct", 40, 18, 22), ("referral", 30, 12, 13)],
+    "query": [("utm_source=chatgpt.com", 8, 3, 4), ("ref=producthunt", 4, 2, 2)],
+    "country": [("US", 70, 30, 35), ("DE", 30, 12, 15), ("IN", 20, 8, 10)],
+    "language": [("en-US", 80, 34, 40), ("de-DE", 40, 16, 20)],
+    "device": [("desktop", 90, 35, 42), ("mobile", 30, 15, 18)],
+    "browser": [("chrome", 80, 32, 40), ("safari", 40, 18, 20)],
+    "os": [("Mac OS", 60, 25, 30), ("Windows", 40, 15, 18), ("iOS", 20, 10, 12)],
+    "event": [("upload", 30, 20, 20), ("convert_success", 27, 18, 18), ("download", 20, 15, 15)]
+    + [("convert_fail", 3, 3, 3)],
+}
+UMAMI_SESSION_DIMS = {"channel", "country", "language", "device", "browser", "os"}
+UMAMI_EVENT_PROPS = [  # 含字符串 / 数字 / 布尔，以及同一属性以两种 dataType 出现
+    {"eventName": "convert_fail", "propertyName": "error_code", "dataType": 1, "total": 3},
+    {"eventName": "convert_fail", "propertyName": "size_kb", "dataType": 2, "total": 3},
+    {"eventName": "download", "propertyName": "is_retry", "dataType": 3, "total": 20},
+    {"eventName": "upload", "propertyName": "format", "dataType": 1, "total": 28},
+    {"eventName": "upload", "propertyName": "format", "dataType": 2, "total": 2},
+]
+UMAMI_VALUES = {  # propertyName → values；未列出的属性返回 error_code 那组（老测试依赖）
+    "format": [{"value": "docx", "total": 20}, {"value": "pdf", "total": 8}],
+    "is_retry": [{"value": True, "total": 4}, {"value": False, "total": 16}],
+}
+UMAMI_DEFAULT_VALUES = [{"value": "unknown", "total": 7}, {"value": "1007", "total": 2}]
+
+
+def umami_expanded_rows(kind: str) -> list[dict]:
+    engaged = kind in UMAMI_SESSION_DIMS
+    return [
+        {
+            "name": name,
+            "pageviews": str(pv),
+            "visitors": uv,
+            "visits": vs,
+            "bounces": vs // 2 if engaged else 0,
+            "totaltime": str(vs * 60 if engaged else 0),
+        }
+        for name, pv, uv, vs in UMAMI_DIMS.get(kind, [])
+    ]
+
+
+def is_day_window(q) -> bool:
+    return int(q["endAt"]) - int(q["startAt"]) < 86_400_000
 
 
 def gsc_rows(dims: list[str], start: str, end: str, base: str) -> list[dict]:
@@ -211,6 +264,8 @@ def build(base_ref: dict) -> FastAPI:
     async def stats(wid: str, request: Request):
         umami_auth(request)
         q = request.query_params
+        if is_day_window(q):  # sync.umami 的单日窗口
+            return UMAMI_DAY if q.get("hostname") == DOMAIN else dict.fromkeys(UMAMI_DAY, 0)
         scale = 1 if q.get("path") else 4
         return {
             "pageviews": 50 * scale,
@@ -236,10 +291,29 @@ def build(base_ref: dict) -> FastAPI:
             ]
         return []
 
+    @app.get("/umami/api/websites/{wid}/metrics/expanded")
+    async def expanded(wid: str, request: Request):
+        umami_auth(request)
+        q = request.query_params
+        if q.get("hostname") != DOMAIN:
+            return []
+        return umami_expanded_rows(q["type"])[: int(q.get("limit", 500))]
+
+    @app.get("/umami/api/websites/{wid}/daterange")
+    async def daterange(wid: str, request: Request):
+        umami_auth(request)
+        first = datetime.now(UTC).date() - timedelta(days=UMAMI_BACKFILL_DAYS)
+        return {"startDate": f"{first}T09:30:00.000Z", "endDate": datetime.now(UTC).isoformat()}
+
+    @app.get("/umami/api/websites/{wid}/event-data/events")
+    async def event_props(wid: str, request: Request):
+        umami_auth(request)
+        return UMAMI_EVENT_PROPS if request.query_params.get("hostname") == DOMAIN else []
+
     @app.get("/umami/api/websites/{wid}/event-data/values")
     async def values(wid: str, request: Request):
         umami_auth(request)
-        return [{"value": "unknown", "total": 7}, {"value": "1007", "total": 2}]
+        return UMAMI_VALUES.get(request.query_params.get("propertyName"), UMAMI_DEFAULT_VALUES)
 
     # ------------------------------------------------------------ Google
     @app.post("/google/token")

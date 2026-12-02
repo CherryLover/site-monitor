@@ -11,12 +11,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Config
-from app.core import sync
+from app.core.sync import google as sync_google
 from app.main import create_app
 from tests.fakes import free_port, serve
 from tests.fakes import upstream as F
 
-sync.RETRY_DELAYS = (0, 0)  # 测试里重试不等待
+sync_google.RETRY_DELAYS = (0, 0)  # 测试里重试不等待
 
 
 @pytest.fixture(scope="session")

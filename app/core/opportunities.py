@@ -8,8 +8,6 @@
 # ============================================================================
 from __future__ import annotations
 
-from urllib.parse import urlparse
-
 from app.core import markets, report, watch
 from app.db import DB, now_iso
 
@@ -17,10 +15,6 @@ WINDOW_DAYS = 28
 MIN_IMPR = 20
 FAIL_EVENT = report.FAIL_EVENT
 NOT_INDEXED_OK = report.NOT_INDEXED_OK
-
-
-def path(url: str) -> str:
-    return urlparse(url).path or "/"
 
 
 def item(key, kind, target, evidence, action, impact, scope=None) -> dict:
@@ -42,7 +36,7 @@ def search_rules(qs: list[dict], pages: list[dict]) -> list[dict]:
     out = []
     nonbrand = [q for q in qs if not q["brand"]]
     for q in nonbrand:
-        top = path(q["pages"][0]["page"])
+        top = report.url_path(q["pages"][0]["page"])
         if 3 < q["position"] <= 10 and q["impressions"] >= MIN_IMPR:
             out.append(
                 item(
@@ -56,7 +50,9 @@ def search_rules(qs: list[dict], pages: list[dict]) -> list[dict]:
             )
         strong = [p for p in q["pages"] if p["impressions"] >= 3]
         if len(strong) >= 2 and q["impressions"] >= 10:
-            ev = " · ".join(f"{path(p['page'])} {p['impressions']} 展示 #{p['position']}" for p in strong[:3])
+            ev = " · ".join(
+                f"{report.url_path(p['page'])} {p['impressions']} 展示 #{p['position']}" for p in strong[:3]
+            )
             best = min(strong, key=lambda p: p["position"])
             out.append(
                 item(
@@ -64,7 +60,7 @@ def search_rules(qs: list[dict], pages: list[dict]) -> list[dict]:
                     "cannibal",
                     q["query"],
                     ev,
-                    f"多个页面在抢同一个词。确定 {path(best['page'])} 为主页面，其余页面弱化该词并链接过去。",
+                    f"多个页面在抢同一个词。确定 {report.url_path(best['page'])} 为主页面，其余页面弱化该词并链接过去。",
                     "中",
                 )
             )
@@ -81,12 +77,12 @@ def search_rules(qs: list[dict], pages: list[dict]) -> list[dict]:
             )
         )
     for p in pages:
-        if 10 < p["position"] <= 20 and p["impressions"] >= MIN_IMPR and path(p["page"]) != "/":
+        if 10 < p["position"] <= 20 and p["impressions"] >= MIN_IMPR and report.url_path(p["page"]) != "/":
             out.append(
                 item(
                     f"rank:p:{p['page']}",
                     "rank",
-                    f"冲首页：{path(p['page'])}",
+                    f"冲首页：{report.url_path(p['page'])}",
                     f"{p['impressions']} 展示 · 排名 {p['position']} · {p['clicks']} 点击",
                     "页面在第 2 页。补充内容深度（对比表、FAQ），并从高流量页面加内链。",
                     "中",
@@ -104,7 +100,9 @@ def index_rule(db: DB, site_id: int) -> list[dict]:
     ]
     if not bad:
         return []
-    ev = " · ".join(f"{path(r['url'])}（{r['coverage']}）" for r in bad[:4]) + (" …" if len(bad) > 4 else "")
+    ev = " · ".join(f"{report.url_path(r['url'])}（{r['coverage']}）" for r in bad[:4]) + (
+        " …" if len(bad) > 4 else ""
+    )
     return [
         item(
             "index:sitemap",

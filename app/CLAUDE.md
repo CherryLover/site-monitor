@@ -16,9 +16,16 @@
 - `secrets.py`       凭证 Fernet 加密存储 + 每类凭证最近一次校验结果。
 - `clients.py`       按当前已保存凭证组装上游客户端；未配置抛 `NotConfigured`（→ HTTP 409）。
 - `setup.py`         引导四步的校验、进度、Umami 网站 × GSC 资源按域名配对。
-- `sync.py`          三类作业：gsc（每天，首次 16 个月）、inspections（每周）、pagespeed（每周）；结果写 jobs 表。
+- `sync/`            落库作业，结果写 jobs 表：
+  - `__init__.py`   作业外壳 run_job + 注册表 JOBS（site_routes.KINDS 由它推出）。
+  - `gsc.py`        每天：重拉最近 5 天，首次 16 个月。
+  - `google.py`     每周：URL Inspection 巡检、PageSpeed；`retrying` 处理 429/5xx。
+  - `umami.py`      每天：按 UTC 日落 umami_daily / umami_dim / umami_event_prop；首次回填全部历史，之后从「库里最后一天」与「今天-2」中较早者重拉到今天（断档自动续补）。
 - `scheduler.py`     进程内调度，每 10 分钟检查一次到期作业；同一 (站点, 作业) 同时只跑一份。
-- `report.py`        所有口径：品牌/非品牌/匿名拆分、按周趋势、搜索词、落地页、Umami 实时概览。
+- `report/`          所有口径（页面与 AI 看到同一份数）：
+  - `__init__.py`   GSC：品牌/非品牌/匿名拆分、按周趋势、搜索词、落地页；Umami 实时概览（待迁到读库）。
+  - `countries.py`  ISO alpha-2 ↔ alpha-3（Umami 国家 ↔ GSC 国家）。
+  - `growth.py`     增长口径，只读本地库：总量环比、渠道归因、AI 来源、维度排行、搜索→落地漏斗、市场、事件属性。
 - `opportunities.py` 信号 → 动作的规则表；「忽略」按稳定 key 存 opp_state，被观察的机会标 watching。
 - `watch/`           已处理 ≠ 关闭，而是进入观察期（表 watches + watch_points）：
   - `__init__.py`   标记 / 再次处理（追加处理记录、观察期重算、同步写变更日志）、每日评估落点、复发判定。
@@ -30,6 +37,7 @@
 - `setup_routes.py` `/api/v1/me`、`/setup/*`、`/tokens`（只认会话）。
 - `site_routes.py`  站点增删改、手动同步、作业记录。
 - `data_routes.py`  summary / trend / opportunities / watches / queries / pages / index-status / health / events / changelog。
+- `growth_routes.py` `/growth/overview|dims/{dim}|funnel|markets|events/{event}`（会话或 Token），契约见 docs/umami-growth-plan.md。
 
 ## web/
 静态资源按内容哈希版本化（`main.py`）：HTML 不缓存并把 `/static/` 引用改写为 `/static/<版本>/`（永久缓存），

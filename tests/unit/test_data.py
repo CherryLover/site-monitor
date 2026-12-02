@@ -10,7 +10,7 @@ def test_sync_jobs_all_succeed(ready):
     site = ready.get(S).json()
     assert all(j["ok"] for j in site["jobs"].values()), site["jobs"]
     jobs = ready.get(f"{S}/jobs").json()
-    assert {j["kind"] for j in jobs} == {"gsc", "inspections", "pagespeed"}
+    assert {j["kind"] for j in jobs} == {"gsc", "inspections", "pagespeed", "umami"}
     insp = next(j for j in jobs if j["kind"] == "inspections")
     assert insp["detail"].startswith("巡检 7 个 URL，1 个失败") and "/flaky/" in insp["detail"]
 

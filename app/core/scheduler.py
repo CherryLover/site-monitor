@@ -18,7 +18,12 @@ from app.db import DB
 
 log = logging.getLogger("site-monitor.scheduler")
 
-PERIODS = {"gsc": timedelta(hours=20), "inspections": timedelta(days=7), "pagespeed": timedelta(days=7)}
+PERIODS = {
+    "gsc": timedelta(hours=20),
+    "inspections": timedelta(days=7),
+    "pagespeed": timedelta(days=7),
+    "umami": timedelta(hours=20),
+}
 TICK_SECONDS = 600
 
 
