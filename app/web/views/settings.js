@@ -67,7 +67,7 @@ async function credentialPanel(panel, id, status) {
 }
 
 // ---------------------------------------------------------------- 站点：多维表格
-const JOB_LABEL = { gsc: "搜索", inspections: "收录", pagespeed: "PSI" };
+const JOB_LABEL = { gsc: "搜索", inspections: "收录", pagespeed: "PSI", umami: "Umami" };
 
 function jobChip(kind, j) {
   const cls = j.running ? "run" : j.ok === false ? "err" : j.last_ok ? "ok" : "off";

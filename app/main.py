@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import data_routes, setup_routes, site_routes
+from app.api import data_routes, growth_routes, setup_routes, site_routes
 from app.auth import oidc
 from app.config import Config
 from app.core.clients import Clients, NotConfigured
@@ -99,7 +99,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         same_site="lax",
         https_only=cfg.secure_cookies,
     )
-    for r in (oidc.router, setup_routes.router, site_routes.router, data_routes.router):
+    for r in (oidc.router, setup_routes.router, site_routes.router, data_routes.router, growth_routes.router):
         app.include_router(r)
     ver = asset_version()
     app.state.asset_version = ver

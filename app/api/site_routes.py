@@ -17,7 +17,7 @@ from app.core import setup, sync
 from app.db import DB, now_iso
 
 router = APIRouter(prefix="/api/v1")
-KINDS = ("gsc", "inspections", "pagespeed")
+KINDS = tuple(sync.JOBS)  # 注册表的顺序即执行顺序：gsc 在 pagespeed 之前
 
 
 class SiteIn(BaseModel):
@@ -179,6 +179,9 @@ async def delete_site(domain: str, request: Request):
             "changelog",
             "opp_state",
             "watches",
+            "umami_daily",
+            "umami_dim",
+            "umami_event_prop",
             "jobs",
         ):
             c.execute(f"DELETE FROM {table} WHERE site_id = ?", (sid,))

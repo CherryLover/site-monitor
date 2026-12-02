@@ -13,7 +13,7 @@ import { bindMarkForms, markForm, watchCard, watchLegend } from "/static/views/w
 const RANGES = [["7d", "7 天"], ["28d", "28 天"], ["8w", "8 周"], ["90d", "90 天"]];
 const TYPES = { rank: "排名", cannibal: "抢词", gap: "缺页", market: "市场", index: "收录", bug: "故障", data: "数据" };
 const IMPACT_CLS = { 高: "bad", 中: "warn", 低: "flat" };
-const KINDS = ["gsc", "inspections", "pagespeed"];
+const KINDS = ["gsc", "inspections", "pagespeed", "umami"];
 const DEPENDS = { gsc: ["kpis", "trend", "opps", "funnel"], inspections: ["index", "opps"], pagespeed: ["health"] };
 const POLL_MS = 4000;
 let oppFilter = "all";
@@ -116,7 +116,7 @@ class Board {
     const btn = this.$("#sync");
     btn.disabled = syncing;
     btn.innerHTML = syncing ? '<span class="spin" aria-hidden="true"></span>同步中' : "立即同步";
-    const running = KINDS.filter((k) => j[k].running).map((k) => ({ gsc: "搜索数据", inspections: "收录巡检", pagespeed: "PageSpeed" })[k]);
+    const running = KINDS.filter((k) => j[k].running).map((k) => ({ gsc: "搜索数据", inspections: "收录巡检", pagespeed: "PageSpeed", umami: "站内统计" })[k]);
     const note = !j.gsc.last_ok && !syncing
       ? `<div class="callout" role="status">还没有成功同步过搜索数据。${esc(j.gsc.detail || "")}</div>`
       : syncing ? `<div class="callout" role="status">正在同步：${running.join("、")}。完成的部分会自动更新，不用刷新页面。</div>` : "";

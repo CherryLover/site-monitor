@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import time
+from datetime import UTC, datetime
 
 import httpx
 
@@ -45,10 +46,24 @@ class Umami:
             f"/api/websites/{wid}/metrics", type=kind, startAt=start, endAt=end, limit=limit, **filters
         )
 
-    async def pageviews(self, wid: str, start: int, end: int, unit: str = "day", **filters) -> dict:
+    async def expanded(self, wid: str, kind: str, start: int, end: int, limit: int = 500, **filters) -> list:
+        """v3 metrics/expanded：每行 name + pageviews/visitors/visits/bounces/totaltime（数字可能是字符串）。"""
         return await self._get(
-            f"/api/websites/{wid}/pageviews", startAt=start, endAt=end, unit=unit, timezone="UTC", **filters
+            f"/api/websites/{wid}/metrics/expanded",
+            type=kind,
+            startAt=start,
+            endAt=end,
+            limit=limit,
+            **filters,
         )
+
+    async def daterange(self, wid: str) -> dict:
+        """该网站最早 / 最晚一条数据的时间：{startDate, endDate}（ISO 字符串，可能为 null）。"""
+        return await self._get(f"/api/websites/{wid}/daterange")
+
+    async def event_props(self, wid: str, start: int, end: int, **filters) -> list:
+        """窗口内出现过的 (eventName, propertyName, dataType, total)；dataType 1=字符串 2=数字 3=布尔 4=日期。"""
+        return await self._get(f"/api/websites/{wid}/event-data/events", startAt=start, endAt=end, **filters)
 
     async def event_values(self, wid: str, event: str, prop: str, start: int, end: int, **filters) -> list:
         return await self._get(
@@ -59,6 +74,12 @@ class Umami:
             endAt=end,
             **filters,
         )
+
+
+def day_ms(day: str) -> tuple[int, int]:
+    """UTC 日 'YYYY-MM-DD' → [当天 0 点, 次日 0 点 - 1ms] 的毫秒时间戳（Umami 的 endAt 是闭区间）。"""
+    start = int(datetime.fromisoformat(day).replace(tzinfo=UTC).timestamp() * 1000)
+    return start, start + 86_400_000 - 1
 
 
 def window_ms(days: int, end_days_ago: int = 0) -> tuple[int, int]:

@@ -17,6 +17,21 @@ def now_iso() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+# umami_dim.dim 的全部取值：同步写哪些、口径读哪些，只在这里定义
+UMAMI_DIMS = (
+    "path",
+    "entry",
+    "referrer",
+    "channel",
+    "query",
+    "country",
+    "language",
+    "device",
+    "browser",
+    "os",
+    "event",
+)
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
   sub TEXT PRIMARY KEY, email TEXT, name TEXT,
@@ -83,6 +98,25 @@ CREATE TABLE IF NOT EXISTS watch_points (
   watch_id INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE, date TEXT NOT NULL,
   verdict TEXT NOT NULL, summary TEXT, before TEXT, after TEXT,
   PRIMARY KEY (watch_id, date)
+);
+-- Umami 按 UTC 日聚合（sync.umami 写，report.growth 读）；页面类维度的 bounces/totaltime 上游恒为 0
+CREATE TABLE IF NOT EXISTS umami_daily (
+  site_id INTEGER NOT NULL, date TEXT NOT NULL,
+  pageviews INTEGER NOT NULL, visitors INTEGER NOT NULL, visits INTEGER NOT NULL,
+  bounces INTEGER NOT NULL, totaltime INTEGER NOT NULL,
+  PRIMARY KEY (site_id, date)
+);
+CREATE TABLE IF NOT EXISTS umami_dim (
+  site_id INTEGER NOT NULL, date TEXT NOT NULL, dim TEXT NOT NULL, value TEXT NOT NULL,
+  pageviews INTEGER NOT NULL, visitors INTEGER NOT NULL, visits INTEGER NOT NULL,
+  bounces INTEGER NOT NULL, totaltime INTEGER NOT NULL,
+  PRIMARY KEY (site_id, date, dim, value)
+);
+CREATE INDEX IF NOT EXISTS umami_dim_site_dim_date ON umami_dim (site_id, dim, date);
+CREATE TABLE IF NOT EXISTS umami_event_prop (
+  site_id INTEGER NOT NULL, date TEXT NOT NULL, event TEXT NOT NULL, prop TEXT NOT NULL,
+  value TEXT NOT NULL, total INTEGER NOT NULL,
+  PRIMARY KEY (site_id, date, event, prop, value)
 );
 CREATE TABLE IF NOT EXISTS jobs (
   id INTEGER PRIMARY KEY, site_id INTEGER, kind TEXT NOT NULL,

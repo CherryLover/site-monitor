@@ -28,12 +28,6 @@ def ctx(request: Request, domain: str):
     return st.db, st.clients, get_site(st.db, domain)
 
 
-def pct(cur, prev):
-    if cur is None or not prev:
-        return None
-    return round((cur - prev) / prev * 100, 1)
-
-
 # ---------------------------------------------------------------- 概览
 @router.get("/summary")
 async def summary(domain: str, request: Request, range: str = RangeQ):
@@ -49,8 +43,10 @@ async def summary(domain: str, request: Request, range: str = RangeQ):
             "current": cur,
             "previous": prev,
             "change_pct": {
-                "nonbrand_clicks": pct(cur["nonbrand"]["clicks"], prev["nonbrand"]["clicks"]),
-                "nonbrand_impressions": pct(cur["nonbrand"]["impressions"], prev["nonbrand"]["impressions"]),
+                "nonbrand_clicks": report.pct(cur["nonbrand"]["clicks"], prev["nonbrand"]["clicks"]),
+                "nonbrand_impressions": report.pct(
+                    cur["nonbrand"]["impressions"], prev["nonbrand"]["impressions"]
+                ),
             },
         },
         "traffic": um,
@@ -138,7 +134,7 @@ async def pages(domain: str, request: Request, range: str = RangeQ, limit: int =
     db, clients, site = ctx(request, domain)
     days = report.RANGES[range]
     gsc = report.pages(db, site, *report.gsc_window(db, site["id"], days))[:limit]
-    paths = [opportunities.path(p["page"]) for p in gsc]
+    paths = [report.url_path(p["page"]) for p in gsc]
     events = json.loads(site["funnel_events"])
     if not events and site["umami_website_id"]:
         ov = await report.umami_overview(clients, site, days)

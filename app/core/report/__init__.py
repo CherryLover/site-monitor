@@ -11,6 +11,7 @@ import json
 import re
 import time
 from datetime import date, timedelta
+from urllib.parse import urlparse
 
 from app.core.clients import Clients
 from app.db import DB
@@ -37,6 +38,16 @@ async def cached(key: tuple, fn):
     val = await fn()
     _cache[key] = (time.time(), val)
     return val
+
+
+def pct(cur: float | None, prev: float | None) -> float | None:
+    """环比百分比；上一期为 0 或缺失时没有意义，返回 None。"""
+    return round((cur - prev) / prev * 100, 1) if cur is not None and prev else None
+
+
+def url_path(url: str) -> str:
+    """去掉协议和主机，路径原样保留（结尾斜杠不动），与 Umami entry / path 的取值对齐。"""
+    return urlparse(url).path or "/"
 
 
 def brand_fn(site: dict):
