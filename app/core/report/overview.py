@@ -12,9 +12,11 @@ import asyncio
 from datetime import UTC, date, datetime, timedelta
 from typing import NamedTuple
 
-from app.core import growth_rules, opportunities, watch
+from app.core import watch
 from app.core.clients import NotConfigured
 from app.core.report import RANGES, growth, gsc_window, pct
+from app.core.rules import growth as growth_rules
+from app.core.rules import opportunities
 from app.core.watch.metrics import LABELS
 from app.db import DB
 from app.upstream import UpstreamError

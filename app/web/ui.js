@@ -205,3 +205,27 @@ export function localStamp(iso) {
   const p = (n) => String(n).padStart(2, "0");
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
+
+// ---------------------------------------------------------------- 区块页：骨架一次，区块各自取数、各自重绘
+/**
+ * pageBlocks(root, loaders, targets?) → page
+ *   loaders  { name: async (page) => void }   每个区块一个加载函数，自己画自己
+ *   targets  name → 选择器数组；加载失败时这些位置显示 failBlock（默认 `#${name}`）
+ * page.alive 离开页面（page.stop()）后为 false：迟到的响应一律丢弃，不画到新页面上。
+ * page.refresh(names) 并发重载若干区块，单个区块失败不影响其他区块。
+ */
+export function pageBlocks(root, loaders, targets = (n) => [`#${n}`]) {
+  const page = { root, alive: true };
+  page.$ = (sel) => root.querySelector(sel);
+  page.stop = () => { page.alive = false; };
+  page.fetch = async (url) => {
+    const data = await api(url);
+    return page.alive ? data : null;
+  };
+  page.refresh = (names) => Promise.all([...new Set(names)].filter((n) => loaders[n]).map((n) =>
+    loaders[n](page).catch((e) => {
+      if (!page.alive) return;
+      targets(n).forEach((sel) => { const el = page.$(sel); if (el) el.innerHTML = failBlock(e); });
+    })));
+  return page;
+}

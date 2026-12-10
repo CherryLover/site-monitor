@@ -1,4 +1,4 @@
-# 首页总览（core/report/overview.py + core/growth_rules.py）：每种站点状态、每条增长规则各一个站点，逐项核对
+# 首页总览（core/report/overview.py + core/rules/growth.py）：每种站点状态、每条增长规则各一个站点，逐项核对
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta

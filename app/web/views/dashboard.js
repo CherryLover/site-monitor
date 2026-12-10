@@ -10,11 +10,16 @@
 //  不再有任何 location.reload：滚动位置、展开的对话框、筛选状态都不会丢。
 // ============================================================================
 import { currentSite, go, paintSyncDot, state } from "/static/app.js";
-import { api, delta, esc, num, path, shortDate, siteTabs, stackBar, toast, trendChart, when } from "/static/ui.js";
+import {
+  api, bindRange, delta, esc, num, pageBlocks, path, rangeControl, rangeParam, shortDate, siteTabs, stackBar, toast,
+  trendChart, when,
+} from "/static/ui.js";
 import { bindMarkForms, markForm, watchCard, watchLegend } from "/static/views/watch.js";
 
-const RANGES = [["7d", "7 天"], ["28d", "28 天"], ["8w", "8 周"], ["90d", "90 天"]];
-const TYPES = { rank: "排名", cannibal: "抢词", gap: "缺页", market: "市场", index: "收录", bug: "故障", data: "数据" };
+const TYPES = {
+  rank: "排名", cannibal: "抢词", gap: "缺页", market: "市场", index: "收录", bug: "故障", data: "数据",
+  surge: "突增", drop: "断崖", leak: "跳出",
+};
 const IMPACT_CLS = { 高: "bad", 中: "warn", 低: "flat" };
 const KINDS = ["gsc", "inspections", "pagespeed", "umami"];
 const DEPENDS = { gsc: ["kpis", "trend", "opps", "funnel"], inspections: ["index", "opps"], pagespeed: ["health"] };
@@ -27,7 +32,6 @@ let oppFilter = "all";
 let oppView = "open";
 let board = null;
 
-const param = (k, d) => new URLSearchParams(location.search).get(k) || d;
 
 export function stop() {
   board?.stop();
@@ -49,15 +53,16 @@ class Board {
     this.root = root;
     this.site = site;
     this.mode = mode;
-    this.range = param("range", "28d");
+    this.range = rangeParam();
     this.base = `/api/v1/sites/${encodeURIComponent(site.domain)}`;
-    this.alive = true;
+    const loaders = { kpis, trend, opps, funnel, index: indexStatus, health, changes };
+    this.page = pageBlocks(root, Object.fromEntries(Object.entries(loaders).map(([n, fn]) => [n, () => fn(this)])));
     this.timer = null;
     this.gscThrough = null;
   }
 
   stop() {
-    this.alive = false;
+    this.page.stop();
     clearTimeout(this.timer);
   }
 
@@ -71,8 +76,7 @@ class Board {
       <div class="row between">
         ${siteTabs(this.site.domain, this.mode)}
         <div class="row">
-          ${search ? `<div class="segmented" role="group" aria-label="时间范围">${RANGES.map(([id, l]) =>
-            `<button class="pill" type="button" data-range="${id}" aria-pressed="${id === this.range}">${l}</button>`).join("")}</div>` : ""}
+          ${search ? rangeControl(this.range) : ""}
           <button class="btn" type="button" id="sync"></button>
         </div>
       </div>
@@ -91,7 +95,7 @@ class Board {
       <section class="grid2"><div class="card" id="index"></div><div class="card" id="health"></div></section>` : ""}
       <section class="card flush" id="changes"></section>
       ${search ? apiCard(this.site.domain) : ""}`;
-    this.root.querySelectorAll("[data-range]").forEach((b) => b.addEventListener("click", () => this.setRange(b.dataset.range)));
+    bindRange(this.root, (id) => { this.range = id; this.refresh(["kpis", "funnel"]); });
     this.$("#sync").addEventListener("click", () => this.sync());
     this.paintStatus();
     await this.refresh(SECTIONS[this.mode]);
@@ -102,22 +106,12 @@ class Board {
     return KINDS.some((k) => this.site.jobs[k].running);
   }
 
-  setRange(id) {
-    this.range = id;
-    history.replaceState(null, "", `${location.pathname}?range=${id}`);
-    this.root.querySelectorAll("[data-range]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.range === id));
-    this.refresh(["kpis", "funnel"]);
+  get alive() {
+    return this.page.alive;
   }
 
-  async refresh(names) {
-    const loaders = { kpis, trend, opps, funnel, index: indexStatus, health, changes };
-    const shown = [...new Set(names)].filter((n) => SECTIONS[this.mode].includes(n));
-    await Promise.all(shown.map((n) => loaders[n](this).catch((e) => this.fail(n, e))));
-  }
-
-  fail(name, e) {
-    const el = this.$(`#${name}`);
-    if (el) el.innerHTML = `<div class="${el.classList.contains("flush") ? "empty" : ""}"><p class="bad">这一块加载失败：${esc(e.message)}</p></div>`;
+  refresh(names) {
+    return this.page.refresh(names.filter((n) => SECTIONS[this.mode].includes(n)));
   }
 
   paintStatus() {

@@ -193,7 +193,8 @@ async def umami_overview(clients: Clients, site: dict, days: int) -> dict:
             "other_hostnames": [{"hostname": h["x"], "pageviews": h["y"]} for h in hosts if h["x"] != host],
         }
 
-    return await cached(("overview", site["id"], days), fetch)
+    # 键用 Umami 网站 + 主机名，不用站点 id：id 会被删后新建的站点复用，关联也可能被改
+    return await cached(("overview", site["umami_website_id"], site["hostname"], days), fetch)
 
 
 async def umami_pages(clients: Clients, site: dict, days: int, paths: list[str]) -> dict[str, dict]:
@@ -212,7 +213,7 @@ async def umami_pages(clients: Clients, site: dict, days: int, paths: list[str])
     async def fetch():
         return dict(await asyncio.gather(*(one(p) for p in paths)))
 
-    return await cached(("pages", site["id"], days, tuple(paths)), fetch)
+    return await cached(("pages", wid, host, days, tuple(paths)), fetch)
 
 
 async def umami_events(clients: Clients, site: dict, days: int, name: str, props: list[str]) -> dict:

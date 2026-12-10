@@ -1,5 +1,5 @@
 # ============================================================================
-#  growth_rules —— 增长规则（P4）：只读落库的 Umami 日聚合，产出和机会清单同形的条目
+#  rules.growth —— 增长规则（P4）：只读落库的 Umami 日聚合，产出和机会清单同形的条目
 #
 #    surge  失败类事件（report.FAIL_EVENT：fail / error / reject）新出现，或比上期多 ≥ 50%   → 新问题
 #    drop   最近 7 天访问 ≤ 基线 7 天的一半（基线至少 20 次）                    → 流量
@@ -13,8 +13,8 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from app.core.opportunities import item
 from app.core.report import FAIL_EVENT, growth, pct
+from app.core.rules import item
 from app.db import DB
 
 WINDOW = "28d"  # 与机会清单同一个窗口，不随总览的 range 变
