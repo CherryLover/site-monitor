@@ -130,22 +130,16 @@ class Todos(NamedTuple):
 
 
 async def site_todos(db: DB, clients, site: dict) -> Todos:
-    """机会清单 + 增长规则，同一套忽略/观察状态；只留 open。"""
+    """与单站机会清单同一份（含增长规则、忽略/观察状态）；只留 open。"""
     try:
-        found = await opportunities.signals(db, clients, site)
+        items = await opportunities.build(db, clients, site)
     except (UpstreamError, NotConfigured) as e:
         return Todos([], f"待办暂时算不出来：{e}")
-    items = opportunities.classify(db, site, growth_rules.supersede(found + growth_rules.rules(db, site)))
     return Todos([todo(site, it) for it in items if it["status"] == "open"])
 
 
 def todo(site: dict, it: dict) -> dict:
-    return {
-        "domain": site["domain"],
-        "title": it["target"],
-        "watchable": it["type"] not in growth_rules.TYPES,  # 能否标记处理、进入观察期
-        **{k: it[k] for k in TODO_FIELDS},
-    }
+    return {"domain": site["domain"], "title": it["target"], **{k: it[k] for k in TODO_FIELDS}}
 
 
 def triage_order(todos: list[dict], numbers: dict[str, int]) -> list[dict]:

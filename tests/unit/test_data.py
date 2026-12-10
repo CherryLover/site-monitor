@@ -67,7 +67,8 @@ def test_index_status_and_health(ready):
 def test_every_opportunity_rule_fires(ready):
     opps = ready.get(f"{S}/opportunities").json()
     kinds = {o["type"] for o in opps}
-    assert kinds == {"rank", "cannibal", "gap", "index", "bug", "data", "market"}, kinds
+    # convert_fail 在假数据里是「上期 0 → 本期出现」：surge 取代 bug，一件事只说一遍
+    assert kinds == {"rank", "cannibal", "gap", "index", "surge", "data", "market"}, kinds
     keys = {o["key"] for o in opps}
     assert "rank:q:office to markdown" in keys and "cannibal:word to markdown" in keys
     assert "rank:p:https://acme.test/guides/compare/" in keys

@@ -6,7 +6,7 @@
 #           基线 = 紧邻的前 7 天；上线不满 28 天的新站用「上线首周」，看首发热度是否留住
 #    leak   跳出率 ≥ 90% 且访问 ≥ 30 次                                          → 体验
 #
-#  只进首页总览（core/report/overview）：单站机会清单的类型集合与观察度量保持不变。
+#  由 opportunities.signals 汇入机会清单（单站与总览同一份），观察度量见 watch/metrics。
 #  阈值在这里定义一次，总览的站点状态（访问回落 / 留不住人）复用同一把尺子。
 # ============================================================================
 from __future__ import annotations
@@ -28,18 +28,20 @@ LEAK_MIN_VISITS = 30
 TENTHS = "零一二三四五六七八九十"  # 「掉了八成」
 
 
-TYPES = frozenset({"surge", "drop", "leak"})  # 观察度量还不认识它们：总览里不能「去处理」
-
-
 def rules(db: DB, site: dict) -> list[dict]:
     w = growth.window(db, site["id"], WINDOW)
     return surge_rule(db, site["id"], w) + drop_rule(db, site["id"], w.through) + leak_rule(db, site["id"], w)
 
 
-def supersede(items: list[dict]) -> list[dict]:
-    """同一个失败事件既「持续出现」(bug) 又「突然变多」(surge) 时只留 surge，避免一件事说两遍。"""
-    surging = {"bug:" + it["key"].split(":", 1)[1] for it in items if it["type"] == "surge"}
-    return [it for it in items if it["key"] not in surging]
+def supersede(items: list[dict], watched: set[str]) -> list[dict]:
+    """同一个失败事件既「持续出现」(bug) 又「突然变多」(surge) 时只说一遍。
+
+    bug 已在观察期：留 bug（它的失败率判定已经在回答「修好没有」），去掉 surge；
+    否则留 surge（更急、更具体），去掉 bug。
+    """
+    pairs = {it["key"].split(":", 1)[1] for it in items if it["type"] == "surge"}
+    drop = {f"surge:{e}" if f"bug:{e}" in watched else f"bug:{e}" for e in pairs}
+    return [it for it in items if it["key"] not in drop]
 
 
 # ---------------------------------------------------------------- 失败事件突增

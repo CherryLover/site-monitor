@@ -21,7 +21,7 @@ IMPACT_RANK = {"高": 0, "中": 1, "低": 2}
 #  0 先处理 = 影响已经发生（用户在失败、流量在掉、页面不在索引里）；
 #  1 这周   = 有把握的机会（差一点上前三/首页、自家页面互抢、整块市场没版本、来了留不住）；
 #  2 有空再看 = 值得做但不急（远处的词、只脏了统计不影响口径的域名混入）。
-#  surge / drop / leak 是 core/growth_rules 的增长规则，只进首页总览。
+#  surge / drop / leak 来自 core/growth_rules（只读 Umami 落库），与其余规则同进机会清单与观察期。
 PRIORITY_LABELS = ("先处理", "这周", "有空再看")
 TRIAGE = {
     "surge": (0, "新问题"),
@@ -176,7 +176,10 @@ async def signals(db: DB, clients, site: dict) -> list[dict]:
     items += markets.market_rule(db, site, lo, hi, report.brand_fn(site))
     if site["umami_website_id"]:
         items += umami_rules(await report.umami_overview(clients, site, WINDOW_DAYS))
-    return items
+    from app.core import growth_rules  # 延迟导入：growth_rules 复用本模块的 item()
+
+    items += growth_rules.rules(db, site)
+    return growth_rules.supersede(items, watch.watched_keys(db, site["id"]))
 
 
 def classify(db: DB, site: dict, items: list[dict]) -> list[dict]:
