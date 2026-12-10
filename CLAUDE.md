@@ -43,6 +43,7 @@ site-monitor/
 
 ## 变更日志
 
+- 2026-12-10 增长规则（surge / drop / leak）并入机会清单与观察期：单站待办与总览一致，均可「去处理」进入观察。
 - 2026-12-10 界面 v2（珊瑚橘 + 等宽数字）：新外壳与路由 `/`、`/site/<d>[/search|/watch]`、`/sync`；登录、引导、设置按设计稿重做；`/?site=` 兼容改写。
 - 2026-12-02 Umami 增长数据（P1 同步 + P2 口径/API）：core/sync、core/report 拆成包；新增 umami_daily / umami_dim / umami_event_prop 与 `/growth/*` 接口。
 

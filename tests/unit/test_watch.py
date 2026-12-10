@@ -76,8 +76,9 @@ def test_index_watch_tracks_scoped_urls(ready):
 
 
 def test_bug_watch_reports_rate_and_breakdown(ready):
+    # 假数据里 convert_fail 是新出现的：清单里是 surge，度量与 bug 同一把尺子
     w = ready.post(
-        f"{S}/watches", json={"key": "bug:convert_fail", "note": "失败归类", "fixed_at": ago(20)}
+        f"{S}/watches", json={"key": "surge:convert_fail", "note": "失败归类", "fixed_at": ago(20)}
     ).json()
     assert "失败率" in w["summary"] and w["after"]["breakdown"][0]["value"] == "unknown"
     assert w["verdict"] in (NO_CHANGE, WAITING)  # 假 Umami 不分日期：前后一样
@@ -98,3 +99,18 @@ def test_watch_validation(ready):
     assert ready.post(f"{S}/watches", json={"key": "rank:q:nope", "note": "x"}).status_code == 404
     assert ready.post(f"{S}/watches", json={"key": RANK, "note": " "}).status_code == 422
     assert ready.post(f"{S}/watches", json={"key": RANK, "note": "x", "fixed_at": "11/20"}).status_code == 422
+
+
+def test_watched_bug_keeps_surge_quiet(ready):
+    """bug 已在观察期时，同一事件的突增不另起一条：bug 的失败率判定已经在回答「修好没有」。"""
+    db = ready.app.state.db
+    sid = db.one("SELECT id FROM sites WHERE domain = ?", F.DOMAIN)["id"]
+    db.run(
+        "INSERT INTO watches (site_id, key, type, target, evidence, history, fixed_at, verdict, created_at) "
+        "VALUES (?, 'bug:convert_fail', 'bug', '失败事件 convert_fail', '-', '[]', ?, 'waiting', ?)",
+        sid,
+        ago(5),
+        ago(5),
+    )
+    opps = {o["key"]: o for o in ready.get(f"{S}/opportunities").json()}
+    assert opps["bug:convert_fail"]["status"] == "watching" and "surge:convert_fail" not in opps

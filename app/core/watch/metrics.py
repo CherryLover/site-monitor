@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 
 from app.core import markets, report
 from app.core.clients import NotConfigured
+from app.core.report import growth
 from app.upstream import UpstreamError
 
 WAITING, IMPROVING, VERIFIED, NO_CHANGE, REGRESSED = (
@@ -347,6 +348,59 @@ async def hosts_measure(ctx: Ctx, w: dict) -> Result:
     return Result(verdict, text, {"other_pv": b_pv}, {"other_pv": a_pv, "hosts": after["other_hosts"]}, days)
 
 
+# ---------------------------------------------------------------- 增长规则（读本地 umami_daily）
+def umami_windows(ctx: Ctx, w: dict, before_days: int) -> tuple[tuple, tuple, int]:
+    """基线 = 修复前 before_days 天；观察期 = 修复当天到 Umami 落库的最新日。"""
+    fixed = date.fromisoformat(w["fixed_at"])
+    last = ctx.db.one("SELECT MAX(date) d FROM umami_daily WHERE site_id = ?", ctx.site["id"])["d"]
+    end = date.fromisoformat(last) if last else fixed - timedelta(days=1)
+    days = max((end - fixed).days + 1, 0)
+    base = (str(fixed - timedelta(days=before_days)), str(fixed - timedelta(days=1)))
+    return base, (str(fixed), str(end)), days
+
+
+def umami_totals(ctx: Ctx, span: tuple[str, str]) -> dict:
+    return growth.with_rates(growth.daily_sum(ctx.db, ctx.site["id"], span))
+
+
+async def drop_measure(ctx: Ctx, w: dict) -> Result:
+    """流量断崖：观察期日均访问回到断崖底部（修复前 7 天）的 2 倍才算恢复。"""
+    base, after_span, days = umami_windows(ctx, w, 7)
+    b, a = umami_totals(ctx, base), umami_totals(ctx, after_span)
+    b_avg = b["visits"] / 7
+    a_avg = a["visits"] / days if days else 0
+    verdict = judge(
+        goal=days > 0 and a_avg >= max(b_avg * 2, 1),
+        improved=days > 0 and a_avg >= b_avg * 1.3,
+        enough=days >= 7,
+        days=days,
+        min_days=14,
+        patience=28,
+    )
+    text = f"日均访问 {b_avg:.1f}（修复前 7 天）→ {a_avg:.1f}（观察期 {days} 天，目标 ≥ 翻倍）"
+    before = {"visits": b["visits"], "daily_avg": round(b_avg, 1)}
+    return Result(verdict, text, before, {"visits": a["visits"], "daily_avg": round(a_avg, 1)}, days)
+
+
+async def leak_measure(ctx: Ctx, w: dict) -> Result:
+    """留不住人：跳出率降到 70% 以下算解决，降 10 个点以上算见效。"""
+    base, after_span, days = umami_windows(ctx, w, BASELINE_DAYS)
+    b, a = umami_totals(ctx, base), umami_totals(ctx, after_span)
+    br, ar = b["bounce_rate"], a["bounce_rate"]
+    verdict = judge(
+        goal=ar is not None and ar <= 0.7,
+        improved=ar is not None and br is not None and br - ar >= 0.1,
+        enough=a["visits"] >= 30,
+        days=days,
+        min_days=14,
+        patience=28,
+    )
+    pct = lambda r: "—" if r is None else f"{r * 100:.1f}%"  # noqa: E731
+    text = f"跳出率 {pct(br)} → {pct(ar)}（目标 ≤ 70%）· 观察期 {a['visits']} 次访问"
+    shape = lambda t: {"visits": t["visits"], "bounce_rate": t["bounce_rate"]}  # noqa: E731
+    return Result(verdict, text, shape(b), shape(a), days)
+
+
 MEASURES = {
     "rank": gsc_measure,
     "gap": gsc_measure,
@@ -354,6 +408,9 @@ MEASURES = {
     "market": market_measure,
     "index": index_measure,
     "bug": bug_measure,
+    "surge": bug_measure,  # 突增和持续失败同一把尺子：失败率减半
+    "drop": drop_measure,
+    "leak": leak_measure,
     "data": hosts_measure,
 }
 

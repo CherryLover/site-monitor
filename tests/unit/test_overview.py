@@ -194,7 +194,35 @@ def test_site_opportunities_carry_priority(fleet):
     by_type = {o["type"]: o for o in opps}
     assert by_type["index"]["priority"] == 0 and by_type["index"]["kind_label"] == "收录"
     assert by_type["gap"]["priority_label"] == "有空再看"
-    assert "surge" not in by_type  # 增长规则只进总览，单站清单不变
+    assert by_type["surge"]["kind_label"] == "新问题" and "bug" not in by_type  # 单站与总览同一份
+
+
+# ---------------------------------------------------------------- 增长规则进观察期
+def watch(client, domain: str, key: str, fixed: int) -> dict:
+    r = client.post(
+        f"/api/v1/sites/{domain}/watches", json={"key": key, "note": "处理", "fixed_at": day(fixed)}
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_drop_watch_measures_daily_visits(fleet):
+    w = watch(fleet, "launch.test", "drop:visits", 3)
+    # 修复前 7 天：4 天×5 + 3 天×2 = 26 → 日均 3.7；观察期 4 天×2 → 2.0
+    assert w["summary"] == "日均访问 3.7（修复前 7 天）→ 2.0（观察期 4 天，目标 ≥ 翻倍）"
+    assert w["verdict"] == "waiting"  # 观察不满 7 天
+    assert todos_of(fleet.get(URL).json(), "launch.test") == {}  # 进了观察期就不再是待办
+
+
+def test_leak_watch_measures_bounce_rate(fleet):
+    w = watch(fleet, "leaky.test", "leak:site", 10)
+    assert w["summary"] == "跳出率 100.0% → 100.0%（目标 ≤ 70%）· 观察期 22 次访问"
+    assert w["verdict"] == "waiting"  # 观察期访问不到 30 次
+
+
+def test_surge_watch_uses_failure_rate(fleet):
+    w = watch(fleet, F.DOMAIN, "surge:upload_rejected", 5)
+    assert "失败率" in w["summary"]
 
 
 # ---------------------------------------------------------------- 观察 / AI / 新鲜度

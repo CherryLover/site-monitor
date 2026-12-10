@@ -157,8 +157,7 @@ function todoItem(t, editing) {
     </div>
     ${editing ? `<div class="hm-todo-form">${markForm(t.key)}</div>` : `<div class="hm-todo-actions">
       <button type="button" class="btn" data-later="${id}" title="先放进「已忽略」，可在站点的搜索页撤销">稍后</button>
-      ${t.watchable ? `<button type="button" class="btn primary" data-handle="${id}">去处理</button>`
-        : `<a class="btn primary" href="${sitePath(t.domain)}" title="这类问题还不能进入观察期，先去站点页看细节">去看看</a>`}</div>`}
+      <button type="button" class="btn primary" data-handle="${id}">去处理</button></div>`}
   </article>`;
 }
 
