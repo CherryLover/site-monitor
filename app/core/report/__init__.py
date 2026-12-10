@@ -18,8 +18,8 @@ from app.db import DB
 from app.upstream.umami import window_ms
 
 RANGES = {"7d": 7, "28d": 28, "8w": 56, "90d": 90}
-# 名字里带 fail / error 的 Umami 事件都算失败事件
-FAIL_EVENT = re.compile(r"fail|error", re.I)
+# 名字里带 fail / error / reject 的 Umami 事件都算失败事件（机会规则、观察度量、增长规则共用这一份）
+FAIL_EVENT = re.compile(r"fail|error|reject", re.I)
 # URL Inspection 里这些状态都算「正常」：已收录，或本来就不该单独收录
 NOT_INDEXED_OK = {
     "Submitted and indexed",

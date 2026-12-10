@@ -2,25 +2,29 @@
 //  settings —— 左侧二级菜单 + 右侧单一面板
 //
 //    数据源   Umami / Google Service Account / Google API Key（复用引导流程的凭证表单）
-//    监控     站点：多维表格，单元格内直接编辑，拖拽手柄排序（序号和全站顺序都跟着变）
-//    访问     API Token：表格
+//    监控     站点：多维表格，单元格内直接编辑，拖拽手柄排序（序号和全站顺序都跟着变）；
+//             同步记录：外链到 /sync（不是面板）
+//    访问     API Token：表格 + 调用示例
 //
 //  地址即状态：/settings/<section>，刷新和分享都能回到同一块。
 // ============================================================================
 import { chrome, go, refreshStatus, state } from "/static/app.js";
-import { api, esc, toast, when } from "/static/ui.js";
+import { api, esc, localDay, toast, when } from "/static/ui.js";
 import { credentialStep } from "/static/views/setup.js";
 
 const MENU = [
   { group: "数据源", items: [
-    { id: "umami", title: "Umami", desc: "站内行为数据：访问、事件、来源。查询时实时读取。" },
+    { id: "umami", title: "Umami", desc: "站内行为数据：访问、事件、来源。每天按 UTC 日落库。" },
     { id: "google_sa", title: "Google Service Account", desc: "读取 Search Console：搜索词、排名、收录状态。只申请只读权限。" },
     { id: "google_key", title: "Google API Key", desc: "PageSpeed Insights 与 Chrome UX Report，用于性能测试。" },
   ] },
-  { group: "监控", items: [{ id: "sites", title: "站点", desc: "要监控的网站。拖动左侧手柄调整顺序，概览页的顺序和序号随之改变。" }] },
+  { group: "监控", items: [
+    { id: "sites", title: "站点", desc: "品牌词和漏斗事件直接在格子里改，离开格子即保存。拖动左侧手柄调整顺序，总览里的顺序跟着变。" },
+    { id: "sync", title: "同步记录", href: "/sync" },
+  ] },
   { group: "访问", items: [{ id: "tokens", title: "API Token", desc: "给 AI skill 或脚本用。Token 只能读数据、触发同步、写变更日志，不能改凭证或创建新 Token。" }] },
 ];
-const ITEMS = MENU.flatMap((g) => g.items);
+const ITEMS = MENU.flatMap((g) => g.items).filter((i) => !i.href);
 const CRED = new Set(["umami", "google_sa", "google_key"]);
 
 export async function render(root) {
@@ -38,11 +42,12 @@ export async function render(root) {
     <div class="settings-shell">
       <nav class="side-nav" aria-label="设置">
         ${MENU.map((g) => `<div class="side-group"><span class="side-label">${g.group}</span>
-          ${g.items.map((i) => `<a href="/settings/${i.id}" ${i.id === id ? 'aria-current="page"' : ""}>
-            <span>${i.title}</span>${dot(i.id)}</a>`).join("")}</div>`).join("")}
+          ${g.items.map((i) => `<a href="${i.href || `/settings/${i.id}`}" ${i.id === id ? 'aria-current="page"' : ""}>
+            <span>${i.title}</span>${i.href ? '<span class="ext" aria-hidden="true">→</span>' : dot(i.id)}</a>`).join("")}</div>`).join("")}
       </nav>
-      <section class="settings-main" aria-labelledby="panel-title">
-        <header class="panel-head"><h1 id="panel-title">${item.title}</h1><p class="muted">${item.desc}</p></header>
+      <section class="settings-main reveal-in" aria-labelledby="panel-title">
+        <header class="panel-head"><div><h1 id="panel-title">${item.title}</h1><p>${item.desc}</p></div>
+          ${id === "sites" ? '<a class="btn primary" href="/setup?step=sites">添加站点</a>' : ""}</header>
         <div id="panel"></div>
       </section>
     </div>`;
@@ -62,22 +67,25 @@ async function credentialPanel(panel, id, status) {
       render(document.getElementById("root"));
     },
   });
-  panel.innerHTML = `<p class="small muted">${st.checked_at ? `最近一次检测：${when(st.checked_at)}` : "尚未配置"}</p>${f.html}`;
+  panel.innerHTML = `<div class="card cred-card">
+    <span class="small muted">和首次引导用的是同一个表单，同一套校验。${st.checked_at ? `最近一次检测：${when(st.checked_at)}` : "尚未配置"}</span>
+    ${f.html}</div>`;
   f.bind(panel);
 }
 
 // ---------------------------------------------------------------- 站点：多维表格
-const JOB_LABEL = { gsc: "搜索", inspections: "收录", pagespeed: "PSI", umami: "Umami" };
+const JOB_LABEL = { gsc: "搜索", inspections: "收录", pagespeed: "性能", umami: "Umami" };
 
+//  标签上是最近一次成功的日期（本地时区）；悬停看完整时间或失败原因
 function jobChip(kind, j) {
   const cls = j.running ? "run" : j.ok === false ? "err" : j.last_ok ? "ok" : "off";
-  const tip = j.running ? "同步中" : j.ok === false ? `失败：${j.detail || ""}` : `成功于 ${when(j.last_ok)}`;
-  return `<span class="chip ${cls}" title="${esc(tip)}"><span class="dot ${cls}"></span>${JOB_LABEL[kind]}</span>`;
+  const okAt = j.last_ok ? new Date(j.last_ok).toLocaleString() : "从未成功";
+  const tip = j.running ? "同步中" : j.ok === false ? `失败：${j.detail || ""}（上次成功：${okAt}）` : `成功于 ${okAt}`;
+  return `<span class="chip ${cls}" title="${esc(tip)}"><span class="dot"></span>${JOB_LABEL[kind] || esc(kind)}
+    <span class="mono">${j.running ? "…" : localDay(j.last_ok)}</span></span>`;
 }
 
-const source = (name, id) => (id
-  ? `<span class="chip ok" title="${esc(id)}"><span class="dot ok"></span>${name}</span>`
-  : `<span class="chip off" title="未关联"><span class="dot off"></span>${name}</span>`);
+const sourceNote = (s) => (s.gsc_property ? "" : '<br><span class="small muted">只监控 Umami</span>');
 
 const siteRow = (s) => `
   <tr data-domain="${esc(s.domain)}">
@@ -87,12 +95,11 @@ const siteRow = (s) => `
         <circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/>
         <circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></span></td>
     <td class="no"><span class="site-no">${s.number}</span></td>
-    <th scope="row"><a href="/?site=${encodeURIComponent(s.domain)}">${esc(s.domain)}</a></th>
-    <td><span class="chips">${source("GSC", s.gsc_property)}${source("Umami", s.umami_website_id)}</span></td>
+    <th scope="row"><a href="/site/${encodeURIComponent(s.domain)}">${esc(s.domain)}</a>${sourceNote(s)}</th>
     <td><input class="cell-input" data-field="brand_terms" aria-label="${esc(s.domain)} 的品牌词"
       value="${esc(s.brand_terms.join(", "))}" placeholder="逗号分隔"></td>
     <td><input class="cell-input" data-field="funnel_events" aria-label="${esc(s.domain)} 的漏斗事件"
-      value="${esc(s.funnel_events.join(", "))}" placeholder="自动"></td>
+      value="${esc(s.funnel_events.join(", "))}" placeholder="自动：最常见的 4 个"></td>
     <td><span class="chips">${Object.entries(s.jobs).map(([k, j]) => jobChip(k, j)).join("")}</span></td>
     <td class="actions"><button class="btn sm" type="button" data-sync>同步</button>
       <button class="btn sm danger" type="button" data-del>移除</button></td>
@@ -102,15 +109,14 @@ async function sitesPanel(panel) {
   const sites = await api("/api/v1/sites");
   panel.innerHTML = `
     <div class="card flush">
-      <div class="card-head"><span class="muted small">${sites.length} 个站点 · 品牌词和漏斗事件直接在格子里改，回车或离开格子即保存；漏斗事件留空时自动取最常见的 4 个</span>
-        <a class="btn primary" href="/setup?step=sites">添加站点</a></div>
       <div class="scroll-x"><table class="grid-table" id="sites-table">
         <thead><tr><th class="drag-cell"><span class="sr-only">排序</span></th><th scope="col">#</th><th scope="col">站点</th>
-          <th scope="col">数据源</th><th scope="col">品牌词</th>
-          <th scope="col">漏斗事件</th><th scope="col">同步状态</th><th scope="col"><span class="sr-only">操作</span></th></tr></thead>
-        <tbody>${sites.map(siteRow).join("") || '<tr><td colspan="8" class="empty">还没有监控站点</td></tr>'}</tbody>
+          <th scope="col">品牌词</th><th scope="col">漏斗事件</th><th scope="col">同步</th>
+          <th scope="col"><span class="sr-only">操作</span></th></tr></thead>
+        <tbody>${sites.map(siteRow).join("") || '<tr><td colspan="7" class="empty">还没有监控站点</td></tr>'}</tbody>
       </table></div>
-    </div>`;
+    </div>
+    <p class="small muted">同步标签上是最近一次成功的日期，按你的本地时区显示；悬停看详情。完整的运行明细见 <a href="/sync">同步记录</a>。</p>`;
   const tbody = panel.querySelector("tbody");
   bindCells(tbody);
   bindRowActions(panel, tbody);
@@ -263,6 +269,11 @@ const tokenRow = (t) => `
     <td class="actions">${t.revoked_at ? "" : `<button class="btn sm danger" type="button" data-revoke="${t.id}">吊销</button>`}</td>
   </tr>`;
 
+function curlExample() {
+  const site = encodeURIComponent(state.sites[0]?.domain || "example.com");
+  return `curl -H "Authorization: Bearer $SM_TOKEN" \\\n  ${location.origin}/api/v1/sites/${site}/growth/overview?range=28d`;
+}
+
 async function tokensPanel(panel) {
   panel.innerHTML = `
     <div class="card flush">
@@ -272,7 +283,7 @@ async function tokensPanel(panel) {
           <input id="token-name" name="name" required placeholder="claude-skill" class="w-200">
           <button class="btn primary" type="submit">创建 Token</button>
         </form>
-        <span class="muted small mono">curl -H "Authorization: Bearer smk_…" ${esc(location.origin)}/api/v1/sites</span>
+        <span class="muted small">Token 只在创建时显示一次</span>
       </div>
       <div id="new-token"></div>
       <div class="scroll-x"><table class="grid-table">
@@ -280,6 +291,10 @@ async function tokensPanel(panel) {
           <th scope="col">最近使用</th><th scope="col">状态</th><th scope="col"><span class="sr-only">操作</span></th></tr></thead>
         <tbody id="token-list"></tbody>
       </table></div>
+    </div>
+    <div class="card">
+      <span class="small ink2">调用方式</span>
+      <code class="code">${esc(curlExample())}</code>
     </div>`;
   const list = panel.querySelector("#token-list");
   const load = async () => {

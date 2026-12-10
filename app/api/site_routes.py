@@ -80,12 +80,13 @@ def public(db: DB, site: dict, scheduler) -> dict:
     }
 
 
-def kick(request: Request, site: dict, kinds=KINDS) -> None:
+def kick(request: Request, site: dict, kinds=KINDS, trigger: str = "auto") -> None:
+    """后台顺序跑一组作业；新增站点后的首次同步算 auto，用户点「同步」算 manual。"""
     sched = request.app.state.scheduler
 
     async def chain():
         for k in kinds:  # 顺序执行：pagespeed 依赖 gsc 选出的热门页面
-            await sched.run(site, k)
+            await sched.run(site, k, trigger)
 
     request.app.state.tasks.add(t := asyncio.create_task(chain()))
     t.add_done_callback(request.app.state.tasks.discard)
@@ -193,7 +194,7 @@ async def trigger_sync(domain: str, request: Request, kind: str = "all"):
     if kind != "all" and kind not in KINDS:
         raise HTTPException(422, f"kind 只能是 all / {' / '.join(KINDS)}")
     site = get_site(request.app.state.db, domain)
-    kick(request, site, KINDS if kind == "all" else (kind,))
+    kick(request, site, KINDS if kind == "all" else (kind,), trigger="manual")
     return {"started": list(KINDS) if kind == "all" else [kind]}
 
 

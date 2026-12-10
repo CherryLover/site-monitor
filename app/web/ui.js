@@ -1,8 +1,15 @@
 // ============================================================================
-//  ui —— 页面共用的小工具：请求、转义、格式化、图表
+//  ui —— 页面共用的小工具：请求、转义、格式化、图表、站点子导航
 //
 //  渲染方式：模板字符串 → innerHTML。所有来自数据的字符串都必须经过 esc()。
-//  没有框架、没有构建步骤；每个视图是一个 async render(root) 函数。
+//  没有框架、没有构建步骤；每个视图导出 render(root)，可选 stop()（离开时由路由调用）。
+//
+//  给视图用的公共签名：
+//    siteTabs(domain: string, active: "growth" | "search" | "watch") → string
+//        站点页顶部「增长 / 搜索 / 观察」分段导航（<nav class="segmented">），
+//        链接 /site/<d>、/site/<d>/search、/site/<d>/watch，当前项 aria-current="page"。
+//    shortName(domain: string) → string      域名第一段：office2md.com → office2md
+//    localDay(iso: string | null) → string   按使用者本地时区的 "MM-DD"，空值 "—"
 // ============================================================================
 
 export class ApiError extends Error {
@@ -125,4 +132,76 @@ export function toast(msg, kind = "info") {
   el.textContent = msg;
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 3500);
+}
+
+// ---------------------------------------------------------------- 站点名 / 本地日期
+export const shortName = (domain) => String(domain || "").split(".")[0];
+
+export function localDay(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+// ---------------------------------------------------------------- 站点子导航：增长 / 搜索 / 观察
+const SITE_TABS = [["growth", "增长", ""], ["search", "搜索", "/search"], ["watch", "观察", "/watch"]];
+
+export function siteTabs(domain, active) {
+  const base = `/site/${encodeURIComponent(domain)}`;
+  return `<nav class="segmented" aria-label="站点视图">${SITE_TABS.map(([id, label, sub]) =>
+    `<a href="${base}${sub}" ${id === active ? 'aria-current="page"' : ""}>${label}</a>`).join("")}</nav>`;
+}
+
+export const RANGES = [["7d", "7 天"], ["28d", "28 天"], ["8w", "8 周"], ["90d", "90 天"]];
+
+// ---------------------------------------------------------------- 页面共用：范围、正负号、本地时间
+export const rangeLabel = (id) => (RANGES.find(([r]) => r === id) || [id, id])[1];
+export const sitePath = (domain) => `/site/${encodeURIComponent(domain)}`;
+
+export function rangeParam() {
+  const r = new URLSearchParams(location.search).get("range");
+  return RANGES.some(([id]) => id === r) ? r : "28d";
+}
+
+export function rangeControl(active) {
+  return `<div class="segmented" role="group" aria-label="时间范围">${RANGES.map(([id, label]) =>
+    `<button type="button" data-range="${id}" aria-pressed="${id === active}">${label}</button>`).join("")}</div>`;
+}
+
+/** 范围切换：更新按钮状态与 ?range=（replaceState，不进历史），再交给调用方重新取数。 */
+export function bindRange(root, onPick) {
+  const btns = root.querySelectorAll("[data-range]");
+  btns.forEach((b) => b.addEventListener("click", () => {
+    btns.forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    const url = new URL(location.href);
+    url.searchParams.set("range", b.dataset.range);
+    history.replaceState(null, "", url);
+    onPick(b.dataset.range);
+  }));
+}
+
+/** 带符号的整数：+43 / −12 / 持平。 */
+export function signed(n) {
+  if (n === null || n === undefined) return "—";
+  if (n === 0) return "持平";
+  return `${n > 0 ? "+" : "−"}${num(Math.abs(n))}`;
+}
+
+/** 接口给的环比百分数（18.5 = +18.5%）；null 表示上期为 0。 */
+export function pctText(p) {
+  if (p === null || p === undefined) return null;
+  return `${p > 0 ? "+" : p < 0 ? "−" : ""}${Math.abs(p).toFixed(1)}%`;
+}
+
+export const toneOf = (n) => (n > 0 ? "good" : n < 0 ? "bad" : "muted");
+export const loadingBlock = (text = "加载中…") => `<p class="empty">${esc(text)}</p>`;
+export const failBlock = (e) => `<p class="empty bad">这一块加载失败：${esc(e.message)}</p>`;
+
+/** ISO 时间 → 本地「MM-DD HH:mm」。 */
+export function localStamp(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }

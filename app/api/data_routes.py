@@ -20,7 +20,7 @@ from app.core import opportunities, report, watch
 from app.db import now_iso
 
 router = APIRouter(prefix="/api/v1/sites/{domain}", dependencies=[Depends(require_principal)])
-RangeQ = Query("28d", pattern="^(7d|28d|8w|90d)$")
+RangeQ = Query("28d", pattern=f"^({'|'.join(report.RANGES)})$")
 
 
 def ctx(request: Request, domain: str):

@@ -17,7 +17,8 @@
 - `clients.py`       按当前已保存凭证组装上游客户端；未配置抛 `NotConfigured`（→ HTTP 409）。
 - `setup.py`         引导四步的校验、进度、Umami 网站 × GSC 资源按域名配对。
 - `sync/`            落库作业，结果写 jobs 表：
-  - `__init__.py`   作业外壳 run_job + 注册表 JOBS（site_routes.KINDS 由它推出）。
+  - `__init__.py`   作业外壳 run_job + 注册表 JOBS（site_routes.KINDS 由它推出）；jobs 写 detail（摘要）+ report（JSON）+ trigger（auto/manual），只留 90 天。
+  - `report.py`     同步记录的形状（summary/mode/scope/range/stats/warnings/tables）与公用拼装；每个同步函数返回它，开工前把计划写进 plan 供失败记录用。
   - `gsc.py`        每天：重拉最近 5 天，首次 16 个月。
   - `google.py`     每周：URL Inspection 巡检、PageSpeed；`retrying` 处理 429/5xx。
   - `umami.py`      每天：按 UTC 日落 umami_daily / umami_dim / umami_event_prop；首次回填全部历史，之后从「库里最后一天」与「今天-2」中较早者重拉到今天（断档自动续补）。
@@ -26,7 +27,9 @@
   - `__init__.py`   GSC：品牌/非品牌/匿名拆分、按周趋势、搜索词、落地页；Umami 实时概览（待迁到读库）。
   - `countries.py`  ISO alpha-2 ↔ alpha-3（Umami 国家 ↔ GSC 国家）。
   - `growth.py`     增长口径，只读本地库：总量环比、渠道归因、AI 来源、维度排行、搜索→落地漏斗、市场、事件属性。
-- `opportunities.py` 信号 → 动作的规则表；「忽略」按稳定 key 存 opp_state，被观察的机会标 watching。
+  - `overview.py`   首页总览：每站卡片 + 状态表（问题优先）、跨站待办（按优先级 → 影响）、观察中（读已落判定）、AI、新鲜度。
+- `opportunities.py` 信号 → 动作的规则表；signals（触发）/ classify（状态 + 分诊 TRIAGE：类型 → 优先级、类别）；「忽略」按稳定 key 存 opp_state，被观察的机会标 watching。
+- `growth_rules.py`  增长规则（只读 Umami 落库）：失败事件突增 surge、流量断崖 drop、留不住人 leak；只进总览，阈值也供总览状态复用。
 - `watch/`           已处理 ≠ 关闭，而是进入观察期（表 watches + watch_points）：
   - `__init__.py`   标记 / 再次处理（追加处理记录、观察期重算、同步写变更日志）、每日评估落点、复发判定。
   - `metrics.py`    每类机会的同口径度量（修复前 28 天 vs 修复后）与统一判定 judge()：
@@ -35,14 +38,19 @@
 
 ## api/
 - `setup_routes.py` `/api/v1/me`、`/setup/*`、`/tokens`（只认会话）。
-- `site_routes.py`  站点增删改、手动同步、作业记录。
+- `site_routes.py`  站点增删改、手动同步（trigger=manual）、作业记录。
+- `sync_routes.py`  `/sync/runs`（过滤 + before 翻页）、`/sync/runs/{id}`（含 report，旧记录用 detail 兜底）、`/sync/sources`（周期由 scheduler.PERIODS 推出）。
 - `data_routes.py`  summary / trend / opportunities / watches / queries / pages / index-status / health / events / changelog。
 - `growth_routes.py` `/growth/overview|dims/{dim}|funnel|markets|events/{event}`（会话或 Token），契约见 docs/umami-growth-plan.md。
+- `overview_routes.py` `/api/v1/overview?range=`（会话或 Token），首页一次取齐，口径在 core/report/overview.py。
 
 ## web/
 静态资源按内容哈希版本化（`main.py`）：HTML 不缓存并把 `/static/` 引用改写为 `/static/<版本>/`（永久缓存），
 JS 之间的 `import "/static/…"` 由页面里的 import map 映射到同一版本。改前端文件后无需手动改版本号。
-- `index.html` 应用外壳，`login.html` 登录页（未登录只展示它，用户点按钮才跳 Pocket ID）；`style.css` 设计令牌与组件。
-- `ui.js`   请求、转义、格式化、图表；所有数据字符串必须经 `esc()`。
-- `app.js`  启动与路由：未完成引导时强制进入 /setup。
-- `views/`  `setup.js`（引导 + 可复用的凭证表单）、`dashboard.js`（概览：骨架只搭一次，区块按 JSON 局部刷新，同步时轮询作业状态只重绘受影响的区块）、`watch.js`（机会清单的「观察中」卡片与标记表单）、`settings.js`（二级菜单：数据源 / 站点多维表格 + 拖拽排序 / Token 表格）。
+设计稿 v2「珊瑚橘 + 等宽数字」：正文 Noto Sans SC，数字 JetBrains Mono（Google Fonts 非阻塞加载，失败退回系统字体）。
+- `index.html` 应用外壳（顶栏：品牌 · 总览 · 每站一个标签 | 同步状态点 · 设置 · 用户）；`login.html` 登录页（左产品说明 + 右登录卡）。
+- `style.css` 设计令牌（:root）+ 全部通用组件；`pages.css` 总览 / 增长 / 同步记录的专属布局。
+- `ui.js`   请求、转义、格式化、图表、`siteTabs(domain, active)` 站点子导航、`shortName` / `localDay`；所有数据字符串必须经 `esc()`。
+- `app.js`  启动 + 外壳 + 路由（正则 → 视图名，动态 import）：`/` home · `/site/<d>` growth · `/site/<d>/search|watch` dashboard ·
+            `/sync` sync · `/setup` · `/settings/*`；换页先 stop() 上一个视图；`/?site=x` 改写为 `/site/x`；未完成引导强制 /setup。
+- `views/`  `home.js`（总览：/api/v1/overview 一次取齐；只有 watchable 的待办能「去处理」）、`growth.js`（单站增长页）、`sync.js`（同步记录：列表 + 单次 report 的通用表格，?run= 可分享）、`setup.js`（引导 + 可复用的凭证表单）、`dashboard.js`（单站搜索 / 观察两个切面：骨架只搭一次，区块按 JSON 局部刷新，同步时轮询作业状态只重绘受影响的区块）、`watch.js`（机会清单的「观察中」卡片与标记表单）、`settings.js`（二级菜单：数据源 / 站点多维表格 + 拖拽排序 / Token 表格）。

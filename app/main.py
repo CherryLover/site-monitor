@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import data_routes, growth_routes, setup_routes, site_routes
+from app.api import data_routes, growth_routes, overview_routes, setup_routes, site_routes, sync_routes
 from app.auth import oidc
 from app.config import Config
 from app.core.clients import Clients, NotConfigured
@@ -27,7 +27,16 @@ from app.db import DB
 from app.upstream import UpstreamError
 
 WEB = Path(__file__).parent / "web"
-PAGES = ("/", "/setup", "/settings")
+# 单页应用的所有前端路由都回同一个 index.html，由 app.js 按路径挑视图
+PAGES = (
+    "/",
+    "/setup",
+    "/settings",
+    "/settings/{section}",
+    "/sync",
+    "/site/{domain}",
+    "/site/{domain}/{view}",
+)
 IMMUTABLE = "public, max-age=31536000, immutable"
 
 
@@ -101,6 +110,8 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     )
     for r in (oidc.router, setup_routes.router, site_routes.router, data_routes.router, growth_routes.router):
         app.include_router(r)
+    app.include_router(sync_routes.router)
+    app.include_router(overview_routes.router)
     ver = asset_version()
     app.state.asset_version = ver
     # 顺序要紧：带版本的挂载必须在 /static 之前，否则会被 /static 先匹配走
@@ -135,7 +146,6 @@ def create_app(cfg: Config | None = None) -> FastAPI:
 
     for p in PAGES:
         app.add_api_route(p, page, include_in_schema=False)
-    app.add_api_route("/settings/{section}", page, include_in_schema=False)
     return app
 
 

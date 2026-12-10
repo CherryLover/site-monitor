@@ -1,13 +1,16 @@
 // ============================================================================
-//  dashboard —— 单站点概览（对应设计稿）
+//  dashboard —— 单站「搜索」与「观察」（/site/<d>/search、/site/<d>/watch）
+//
+//  同一个 Board，两个切面：search 显示全部区块；watch 只显示机会清单（默认停在「观察中」）
+//  和变更日志。站点来自地址 /site/<domain>/…，顶部是 ui.siteTabs 分段导航。
 //
 //  页面只搭一次骨架，之后一律局部刷新：每个区块自己调 JSON 接口、只重绘自己。
 //    切换时间范围 → 只刷新依赖范围的「指标」「漏斗」
 //    同步进行中   → 每 4 秒拉一次站点状态；某类作业跑完，只重绘依赖它的区块
 //  不再有任何 location.reload：滚动位置、展开的对话框、筛选状态都不会丢。
 // ============================================================================
-import { currentSite, go, state } from "/static/app.js";
-import { api, delta, esc, num, path, shortDate, stackBar, toast, trendChart, when } from "/static/ui.js";
+import { currentSite, go, paintSyncDot, state } from "/static/app.js";
+import { api, delta, esc, num, path, shortDate, siteTabs, stackBar, toast, trendChart, when } from "/static/ui.js";
 import { bindMarkForms, markForm, watchCard, watchLegend } from "/static/views/watch.js";
 
 const RANGES = [["7d", "7 天"], ["28d", "28 天"], ["8w", "8 周"], ["90d", "90 天"]];
@@ -16,6 +19,10 @@ const IMPACT_CLS = { 高: "bad", 中: "warn", 低: "flat" };
 const KINDS = ["gsc", "inspections", "pagespeed", "umami"];
 const DEPENDS = { gsc: ["kpis", "trend", "opps", "funnel"], inspections: ["index", "opps"], pagespeed: ["health"] };
 const POLL_MS = 4000;
+const SECTIONS = {
+  search: ["kpis", "trend", "opps", "funnel", "index", "health", "changes"],
+  watch: ["opps", "changes"],
+};
 let oppFilter = "all";
 let oppView = "open";
 let board = null;
@@ -30,15 +37,18 @@ export function stop() {
 export async function render(root) {
   board?.stop();
   const site = currentSite();
-  if (!site) return go("/setup");
-  board = new Board(root, site);
+  if (!site) return go("/");
+  const mode = location.pathname.replace(/\/+$/, "").endsWith("/watch") ? "watch" : "search";
+  oppView = mode === "watch" ? "watching" : "open";
+  board = new Board(root, site, mode);
   await board.mount();
 }
 
 class Board {
-  constructor(root, site) {
+  constructor(root, site, mode) {
     this.root = root;
     this.site = site;
+    this.mode = mode;
     this.range = param("range", "28d");
     this.base = `/api/v1/sites/${encodeURIComponent(site.domain)}`;
     this.alive = true;
@@ -56,31 +66,35 @@ class Board {
   }
 
   async mount() {
+    const search = this.mode === "search";
     this.root.innerHTML = `
       <div class="row between">
-        <div><h1><span class="site-no">${this.site.number}</span>${esc(this.site.domain)}</h1>
-          <p class="muted small" id="fresh"></p></div>
+        ${siteTabs(this.site.domain, this.mode)}
         <div class="row">
-          <div class="segmented" role="group" aria-label="时间范围">${RANGES.map(([id, l]) =>
-            `<button class="pill" type="button" data-range="${id}" aria-pressed="${id === this.range}">${l}</button>`).join("")}</div>
+          ${search ? `<div class="segmented" role="group" aria-label="时间范围">${RANGES.map(([id, l]) =>
+            `<button class="pill" type="button" data-range="${id}" aria-pressed="${id === this.range}">${l}</button>`).join("")}</div>` : ""}
           <button class="btn" type="button" id="sync"></button>
         </div>
       </div>
+      <div><h1><span class="site-no">${this.site.number}</span>${esc(this.site.domain)}</h1>
+        <p class="muted small mono" id="fresh"></p></div>
       <div id="sync-note"></div>
-      <section class="kpis" id="kpis" aria-label="核心指标"><div class="kpi"><span class="muted">加载中…</span></div></section>
+      ${search ? `
+      <section class="kpis reveal-in" id="kpis" aria-label="核心指标"><div class="kpi"><span class="muted">加载中…</span></div></section>
       <section class="grid2">
         <div class="card wide" id="trend"></div>
         <div class="card" id="mix"></div>
-      </section>
+      </section>` : ""}
       <section class="card flush" id="opps"></section>
+      ${search ? `
       <section class="card flush" id="funnel"></section>
-      <section class="grid2"><div class="card" id="index"></div><div class="card" id="health"></div></section>
+      <section class="grid2"><div class="card" id="index"></div><div class="card" id="health"></div></section>` : ""}
       <section class="card flush" id="changes"></section>
-      ${apiCard(this.site.domain)}`;
+      ${search ? apiCard(this.site.domain) : ""}`;
     this.root.querySelectorAll("[data-range]").forEach((b) => b.addEventListener("click", () => this.setRange(b.dataset.range)));
     this.$("#sync").addEventListener("click", () => this.sync());
     this.paintStatus();
-    await this.refresh(["kpis", "trend", "opps", "funnel", "index", "health", "changes"]);
+    await this.refresh(SECTIONS[this.mode]);
     if (this.syncing()) this.watch();
   }
 
@@ -90,14 +104,15 @@ class Board {
 
   setRange(id) {
     this.range = id;
-    history.replaceState(null, "", `/?site=${encodeURIComponent(this.site.domain)}&range=${id}`);
+    history.replaceState(null, "", `${location.pathname}?range=${id}`);
     this.root.querySelectorAll("[data-range]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.range === id));
     this.refresh(["kpis", "funnel"]);
   }
 
   async refresh(names) {
     const loaders = { kpis, trend, opps, funnel, index: indexStatus, health, changes };
-    await Promise.all([...new Set(names)].map((n) => loaders[n](this).catch((e) => this.fail(n, e))));
+    const shown = [...new Set(names)].filter((n) => SECTIONS[this.mode].includes(n));
+    await Promise.all(shown.map((n) => loaders[n](this).catch((e) => this.fail(n, e))));
   }
 
   fail(name, e) {
@@ -144,6 +159,7 @@ class Board {
       if (!this.alive) return;
       const i = state.sites.findIndex((s) => s.domain === this.site.domain);
       if (i >= 0) state.sites[i] = this.site;
+      paintSyncDot(); // 顶栏的同步状态点跟着变
       const done = KINDS.filter((k) => prev.jobs[k].last_ok !== this.site.jobs[k].last_ok
         || (prev.jobs[k].running && !this.site.jobs[k].running));
       this.paintStatus();

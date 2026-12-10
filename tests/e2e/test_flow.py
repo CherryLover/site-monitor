@@ -1,8 +1,8 @@
 # ============================================================================
 #  e2e —— 真浏览器走完整条用户链路
 #
-#  首次登录 → 引导流程（每步先失败再成功）→ 添加站点 → 后台同步 → 概览
-#  → 机会清单交互 → 变更日志 → 创建 Token → 用 Token 调 API → 吊销 → 退出
+#  首次登录 → 引导流程（每步先失败再成功）→ 添加站点 → 总览 → 单站「搜索」（后台同步）
+#  → 机会清单交互 → 变更日志 → 设置 → 创建 Token → 用 Token 调 API → 吊销 → 退出
 # ============================================================================
 from __future__ import annotations
 
@@ -41,7 +41,8 @@ def test_first_login_to_api_token(page: Page, app_url: str, fake: str):
     page.get_by_role("link", name="用 Pocket ID 登录").click()
     # ---- 登录后第一次进入，被引导到配置流程
     expect(page).to_have_url(f"{app_url}/setup")
-    expect(page.get_by_role("heading", name="初始化配置")).to_be_visible()
+    expect(page.get_by_role("heading", name="连接 Umami")).to_be_visible()
+    expect(page.get_by_role("navigation", name="配置步骤")).to_contain_text("Google API Key")
 
     # ---- 第 1 步：Umami，错误 key → 展示原因；正确 → 展示拿到的网站
     page.get_by_label("Umami 地址").fill(f"{fake}/umami")
@@ -72,13 +73,19 @@ def test_first_login_to_api_token(page: Page, app_url: str, fake: str):
     check(page)
 
     # ---- 第 4 步：站点，自动配对 Umami 网站与 GSC 资源
-    expect(page.get_by_role("heading", name="选择要监控的站点")).to_be_visible()
-    expect(page.get_by_text("没有匹配的资源，只监控 Umami")).to_be_visible()
+    expect(page.get_by_role("heading", name="选要监控的站点")).to_be_visible()
+    expect(page.get_by_text("没有匹配的 GSC 资源")).to_be_visible()
     page.locator("input[name=pick][value='1']").check()  # 第二个站点（只有 Umami）也加上，用来测排序
-    page.get_by_role("button", name="添加选中站点").click()
+    page.get_by_role("button", name=re.compile("^开始监控 2 个站点")).click()
 
-    # ---- 概览：同步中局部刷新，整页不重载（用 window 上的标记验证）
-    expect(page).to_have_url(re.compile(r"/\?site=acme\.test"))
+    # ---- 完成引导进入总览；旧地址 /?site= 仍可用，改写到 /site/<domain>
+    expect(page).to_have_url(f"{app_url}/")
+    page.goto(f"{app_url}/?site=acme.test")
+    expect(page).to_have_url(f"{app_url}/site/acme.test")
+
+    # ---- 单站「搜索」：同步中局部刷新，整页不重载（用 window 上的标记验证）
+    page.get_by_role("navigation", name="站点视图").get_by_role("link", name="搜索").click()
+    expect(page).to_have_url(f"{app_url}/site/acme.test/search")
     expect(page.get_by_role("heading", name=re.compile(r"acme\.test$"))).to_be_visible()
     page.evaluate("window.__noReload = 1")
     expect(page.get_by_text("冲前三：office to markdown → /")).to_be_visible(timeout=40000)
@@ -137,7 +144,7 @@ def test_first_login_to_api_token(page: Page, app_url: str, fake: str):
     expect(page.locator("#changes")).to_contain_text("首页 title 前置核心词")
 
     # ---- 设置：二级菜单，默认进入「站点」多维表格
-    page.get_by_role("link", name="设置").click()
+    page.locator("#top-right").get_by_role("link", name="设置").click()
     expect(page).to_have_url(f"{app_url}/settings")
     expect(page.get_by_role("heading", name="站点", exact=True)).to_be_visible()
     nav = page.get_by_role("navigation", name="设置")
@@ -164,11 +171,12 @@ def test_first_login_to_api_token(page: Page, app_url: str, fake: str):
     expect(rows.nth(0).locator(".site-no")).to_have_text("1")
     page.reload()
     expect(page.locator("#sites-table tbody tr").nth(0)).to_have_attribute("data-domain", "blog.acme.test")
-    page.get_by_role("link", name="概览").click()
-    tabs = page.get_by_role("navigation", name="站点").get_by_role("link")
-    expect(tabs.nth(0)).to_have_text(re.compile(r"1\s*blog\.acme\.test"))
-    expect(tabs.nth(1)).to_have_text(re.compile(r"2\s*acme\.test"))
-    expect(page.get_by_role("heading", name=re.compile(r"blog\.acme\.test$"))).to_be_visible()
+    tabs = page.get_by_role("navigation", name="主导航").locator("a[href^='/site/']")
+    expect(tabs.nth(0)).to_have_text("blog")
+    expect(tabs.nth(1)).to_have_text("acme")
+    tabs.nth(0).click()
+    expect(page).to_have_url(f"{app_url}/site/blog.acme.test")
+    expect(tabs.nth(0)).to_have_attribute("aria-current", "page")
 
     # ---- 键盘也能排序：在手柄上按 ↑ 把 acme 移回第一
     page.goto(f"{app_url}/settings/sites")

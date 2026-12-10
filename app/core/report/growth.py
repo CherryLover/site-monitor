@@ -15,7 +15,7 @@ import re
 from datetime import UTC, date, datetime, timedelta
 from typing import NamedTuple
 
-from app.core.report import RANGES, pct, url_path
+from app.core.report import FAIL_EVENT, RANGES, pct, url_path
 from app.core.report.countries import alpha2
 from app.db import DB
 
@@ -147,6 +147,7 @@ def events_compare(db: DB, site_id: int, w: Window) -> list[dict]:
             "current": cur.get(e, 0),
             "previous": prev.get(e, 0),
             "change_pct": pct(cur.get(e, 0), prev.get(e, 0)),
+            "failure": bool(FAIL_EVENT.search(e)),  # 失败类事件：涨是坏事，页面据此着色
         }
         for e in cur.keys() | prev.keys()
     ]

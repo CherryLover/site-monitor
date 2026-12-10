@@ -5,7 +5,15 @@ from tests.conftest import login
 
 
 def test_signed_out_pages_show_login_page_not_pocket_id(anon):
-    for p in ("/", "/setup", "/settings"):
+    for p in (
+        "/",
+        "/setup",
+        "/settings",
+        "/settings/tokens",
+        "/sync",
+        "/site/acme.test",
+        "/site/acme.test/search",
+    ):
         r = anon.get(p, follow_redirects=False)
         assert r.status_code == 307 and r.headers["location"] == "/login"
     r = anon.get("/login")
@@ -80,6 +88,9 @@ def test_static_assets_are_versioned_and_html_is_not_cached(user):
     assert page.headers["cache-control"] == "no-store"
     html = page.text
     assert f'src="/static/{ver}/app.js"' in html and f'href="/static/{ver}/style.css"' in html
+    assert f'href="/static/{ver}/pages.css"' in html
+    for p in ("/sync", "/site/acme.test", "/site/acme.test/watch"):  # 前端路由都回外壳
+        assert 'id="main-nav"' in user.get(p).text
     assert f'"/static/": "/static/{ver}/"' in html and html.index("importmap") < html.index("app.js")
     asset = user.get(f"/static/{ver}/views/dashboard.js")
     assert asset.status_code == 200 and "immutable" in asset.headers["cache-control"]
