@@ -7,6 +7,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 from app.core.sync import umami as umami_sync
+from app.core.sync.report import span
 from tests.fakes import upstream as F
 
 S = f"/api/v1/sites/{F.DOMAIN}"
@@ -52,7 +53,7 @@ def test_first_sync_backfills_from_daterange(ready):
     assert count(db, "umami_event_prop") == n * PROP_ROWS_PER_DAY
     job = next(j for j in ready.get(f"{S}/jobs").json() if j["kind"] == "umami")
     assert job["ok"] and job["detail"] == (
-        f"{days[0]} ~ {days[-1]}：{n} 天，{n * DIM_ROWS_PER_DAY} 行维度，{n * PROP_ROWS_PER_DAY} 行事件属性"
+        f"{span(days[0], days[-1])} · {n} 天 · {n * DIM_ROWS_PER_DAY} 行维度 · {n * PROP_ROWS_PER_DAY} 行事件属性"
     )
 
 
@@ -90,7 +91,7 @@ def test_refresh_pulls_last_three_days_and_is_idempotent(ready):
     before = {t: count(db, t) for t in TABLES}
     db.run("UPDATE umami_daily SET pageviews = -1")
     r = run_umami(ready)
-    assert r["ok"] and r["detail"].startswith(f"{utc_days_ago(2)} ~ {utc_days_ago(0)}：3 天")
+    assert r["ok"] and r["detail"].startswith(f"{span(utc_days_ago(2), utc_days_ago(0))} · 3 天")
     assert {t: count(db, t) for t in TABLES} == before
     pv = {r["date"]: r["pageviews"] for r in db.all("SELECT date, pageviews FROM umami_daily")}
     assert [d for d, v in pv.items() if v == -1] == [utc_days_ago(4), utc_days_ago(3)]
@@ -100,14 +101,15 @@ def test_refresh_resumes_after_gap(ready):
     db = ready.app.state.db
     db.run("DELETE FROM umami_daily WHERE date > ?", utc_days_ago(4))  # 像是停机了几天
     r = run_umami(ready)
-    assert r["ok"] and r["detail"].startswith(f"{utc_days_ago(4)} ~ {utc_days_ago(0)}：5 天")
+    assert r["ok"] and r["detail"].startswith(f"{span(utc_days_ago(4), utc_days_ago(0))} · 5 天")
     assert db.one("SELECT COUNT(*) AS n FROM umami_daily")["n"] == 5
 
 
 def test_truncation_noted(ready, monkeypatch):
     monkeypatch.setattr(umami_sync, "LIMIT", 3)
     r = run_umami(ready)
-    assert r["ok"] and f"被截断：path@{utc_days_ago(2)}" in r["detail"]
+    assert r["ok"] and r["detail"].endswith("处截断")
+    assert any(w.startswith(f"path 在 {utc_days_ago(2)[5:]}") for w in r["report"]["warnings"])
     n = ready.app.state.db.one(
         "SELECT COUNT(*) AS n FROM umami_dim WHERE date = ? AND dim = 'path'", utc_days_ago(0)
     )["n"]

@@ -15,6 +15,26 @@ WINDOW_DAYS = 28
 MIN_IMPR = 20
 FAIL_EVENT = report.FAIL_EVENT
 NOT_INDEXED_OK = report.NOT_INDEXED_OK
+IMPACT_RANK = {"高": 0, "中": 1, "低": 2}
+
+# ---------------------------------------------------------------- 分诊：类型 → (优先级, 类别)
+#  0 先处理 = 影响已经发生（用户在失败、流量在掉、页面不在索引里）；
+#  1 这周   = 有把握的机会（差一点上前三/首页、自家页面互抢、整块市场没版本、来了留不住）；
+#  2 有空再看 = 值得做但不急（远处的词、只脏了统计不影响口径的域名混入）。
+#  surge / drop / leak 是 core/growth_rules 的增长规则，只进首页总览。
+PRIORITY_LABELS = ("先处理", "这周", "有空再看")
+TRIAGE = {
+    "surge": (0, "新问题"),
+    "drop": (0, "流量"),
+    "bug": (0, "体验"),
+    "index": (0, "收录"),
+    "rank": (1, "搜索"),
+    "cannibal": (1, "搜索"),
+    "market": (1, "搜索"),
+    "leak": (1, "体验"),
+    "gap": (2, "搜索"),
+    "data": (2, "数据质量"),
+}
 
 
 def item(key, kind, target, evidence, action, impact, scope=None) -> dict:
@@ -148,22 +168,33 @@ def umami_rules(overview: dict) -> list[dict]:
 
 
 # ---------------------------------------------------------------- 汇总
-async def build(db: DB, clients, site: dict) -> list[dict]:
+async def signals(db: DB, clients, site: dict) -> list[dict]:
+    """所有规则此刻触发的机会，未带状态。"""
     lo, hi = report.gsc_window(db, site["id"], WINDOW_DAYS)
     items = search_rules(report.queries(db, site, lo, hi), report.pages(db, site, lo, hi))
     items += index_rule(db, site["id"])
     items += markets.market_rule(db, site, lo, hi, report.brand_fn(site))
     if site["umami_website_id"]:
         items += umami_rules(await report.umami_overview(clients, site, WINDOW_DAYS))
+    return items
+
+
+def classify(db: DB, site: dict, items: list[dict]) -> list[dict]:
+    """贴状态（open / ignored / watching）与分诊，open 在前、影响大的在前。"""
     states = {
         r["key"]: r["status"]
         for r in db.all("SELECT key, status FROM opp_state WHERE site_id = ?", site["id"])
     }
     watched = watch.watched_keys(db, site["id"])
-    rank = {"高": 0, "中": 1, "低": 2}
     for it in items:
         it["status"] = "watching" if it["key"] in watched else states.get(it["key"], "open")
-    return sorted(items, key=lambda it: (it["status"] != "open", rank[it["impact"]]))
+        it["priority"], it["kind_label"] = TRIAGE[it["type"]]
+        it["priority_label"] = PRIORITY_LABELS[it["priority"]]
+    return sorted(items, key=lambda it: (it["status"] != "open", IMPACT_RANK[it["impact"]]))
+
+
+async def build(db: DB, clients, site: dict) -> list[dict]:
+    return classify(db, site, await signals(db, clients, site))
 
 
 def set_status(db: DB, site_id: int, key: str, status: str) -> None:

@@ -12,7 +12,7 @@ def test_sync_jobs_all_succeed(ready):
     jobs = ready.get(f"{S}/jobs").json()
     assert {j["kind"] for j in jobs} == {"gsc", "inspections", "pagespeed", "umami"}
     insp = next(j for j in jobs if j["kind"] == "inspections")
-    assert insp["detail"].startswith("巡检 7 个 URL，1 个失败") and "/flaky/" in insp["detail"]
+    assert insp["detail"] == "巡检 8 个 URL · 5 已收录 · 2 未收录 · 1 失败"
 
 
 def test_summary_splits_brand_and_filters_hostnames(ready):

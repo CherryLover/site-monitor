@@ -134,7 +134,13 @@ def test_ai_sources_from_referrer_and_query(seeded):
 
 def test_overview_events_change(seeded):
     ev = {e["event"]: e for e in get(seeded, "overview?range=7d")["events"]}
-    assert ev["upload"] == {"event": "upload", "current": 40, "previous": 20, "change_pct": 100.0}
+    assert ev["upload"] == {
+        "event": "upload",
+        "current": 40,
+        "previous": 20,
+        "change_pct": 100.0,
+        "failure": False,
+    }
     assert ev["download"]["change_pct"] is None and ev["signup"]["change_pct"] == -100.0
 
 

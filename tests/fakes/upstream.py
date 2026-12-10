@@ -124,6 +124,7 @@ UMAMI_VALUES = {  # propertyName → values；未列出的属性返回 error_cod
     "is_retry": [{"value": True, "total": 4}, {"value": False, "total": 16}],
 }
 UMAMI_DEFAULT_VALUES = [{"value": "unknown", "total": 7}, {"value": "1007", "total": 2}]
+UMAMI_BROKEN_WEBSITE = "w-broken"  # 这个网站的 stats / metrics 永远 500：总览要能单站降级
 
 
 def umami_expanded_rows(kind: str) -> list[dict]:
@@ -245,6 +246,10 @@ def build(base_ref: dict) -> FastAPI:
         if request.headers.get("authorization") != f"Bearer {GOOD_UMAMI_KEY}":
             raise HTTPException(401, "Unauthorized")
 
+    def umami_broken(wid: str):
+        if wid == UMAMI_BROKEN_WEBSITE:
+            raise HTTPException(500, "Umami database is unavailable")
+
     @app.get("/umami/api/me")
     async def me(request: Request):
         umami_auth(request)
@@ -263,6 +268,7 @@ def build(base_ref: dict) -> FastAPI:
     @app.get("/umami/api/websites/{wid}/stats")
     async def stats(wid: str, request: Request):
         umami_auth(request)
+        umami_broken(wid)
         q = request.query_params
         if is_day_window(q):  # sync.umami 的单日窗口
             return UMAMI_DAY if q.get("hostname") == DOMAIN else dict.fromkeys(UMAMI_DAY, 0)
@@ -278,6 +284,7 @@ def build(base_ref: dict) -> FastAPI:
     @app.get("/umami/api/websites/{wid}/metrics")
     async def metrics(wid: str, request: Request):
         umami_auth(request)
+        umami_broken(wid)
         q = request.query_params
         if q["type"] == "hostname":
             return [{"x": DOMAIN, "y": 400}, {"x": "localhost", "y": 120}]

@@ -127,6 +127,8 @@ CREATE TABLE IF NOT EXISTS jobs (
 # 已上线的库不会因为 CREATE IF NOT EXISTS 获得新列：在这里补，(表, 列, 定义, 回填 SQL)
 MIGRATIONS = [
     ("sites", "position", "INTEGER NOT NULL DEFAULT 0", "UPDATE sites SET position = id"),
+    ("jobs", "report", "TEXT", "SELECT 1"),  # 结构化同步记录（JSON，见 core/sync/report.py）
+    ("jobs", "trigger", "TEXT NOT NULL DEFAULT 'auto'", "SELECT 1"),  # auto 调度 / manual 手动
 ]
 
 

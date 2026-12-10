@@ -43,6 +43,7 @@ site-monitor/
 
 ## 变更日志
 
+- 2026-12-10 界面 v2（珊瑚橘 + 等宽数字）：新外壳与路由 `/`、`/site/<d>[/search|/watch]`、`/sync`；登录、引导、设置按设计稿重做；`/?site=` 兼容改写。
 - 2026-12-02 Umami 增长数据（P1 同步 + P2 口径/API）：core/sync、core/report 拆成包；新增 umami_daily / umami_dim / umami_event_prop 与 `/growth/*` 接口。
 
 - 2026-11-28 自动上线：CI 在 image 之后加 deploy job，经 Tailscale（tag:ci 临时节点）SSH 到 docker-test，执行 `/opt/deploy/deploy.sh site-monitor <sha>`；钥匙被 command= 锁死（本仓库独立一把），健康检查失败自动回滚。Dockerfile 健康检查加 `--start-interval=2s`，上线中断从约 40 秒降到几秒。

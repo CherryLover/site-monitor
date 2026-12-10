@@ -4,6 +4,7 @@
 #  每 10 分钟醒一次，看每个站点的每类作业「距离上次成功」是否超过周期。
 #  只有一个进程、一个 SQLite 文件，不需要 cron、队列或分布式锁。
 #  同一 (站点, 作业) 同时只跑一份：手动触发和定时触发共用这把锁。
+#  trigger：调度器跑的记 auto，手动触发（site_routes.kick）记 manual。
 #  每轮最后给到期的观察（core/watch）各量一次：每条每天只落一个点。
 # ============================================================================
 from __future__ import annotations
@@ -36,13 +37,13 @@ class Scheduler:
     def is_running(self, site_id: int, kind: str) -> bool:
         return (site_id, kind) in self.running
 
-    async def run(self, site: dict, kind: str) -> dict:
+    async def run(self, site: dict, kind: str, trigger: str = "auto") -> dict:
         key = (site["id"], kind)
         if key in self.running:
             return {"kind": kind, "ok": False, "detail": "已有同类作业在运行"}
         self.running.add(key)
         try:
-            return await sync.run_job(self.db, self.clients, kind, site)
+            return await sync.run_job(self.db, self.clients, kind, site, trigger)
         finally:
             self.running.discard(key)
 
