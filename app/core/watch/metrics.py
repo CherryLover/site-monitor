@@ -18,9 +18,10 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from urllib.parse import urlparse
 
-from app.core import markets, report
+from app.core import report
 from app.core.clients import NotConfigured
 from app.core.report import growth
+from app.core.rules import markets
 from app.upstream import UpstreamError
 
 WAITING, IMPROVING, VERIFIED, NO_CHANGE, REGRESSED = (

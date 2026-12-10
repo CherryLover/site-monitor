@@ -8,7 +8,8 @@
 //  「去处理」= 写一条观察（POST /watches，需要一句「做了什么」）；「稍后」= 标记忽略。
 // ============================================================================
 import {
-  api, bindRange, esc, localStamp, num, rangeControl, rangeParam, shortName, signed, sitePath, toast,
+  api, bindRange, esc, loadingBlock, localStamp, num, pageBlocks, pctText, rangeControl, rangeLabel, rangeParam,
+  shortName, signed, sitePath, toast, toneOf,
 } from "/static/ui.js";
 import { bindMarkForms, markForm } from "/static/views/watch.js";
 
@@ -20,6 +21,7 @@ const SPARK_RECENT = 7;
 let page = null;
 
 export function stop() {
+  page?.stop();
   page = null;
 }
 
@@ -27,7 +29,9 @@ const siteName = shortName;
 
 // ---------------------------------------------------------------- 入口
 export async function render(root) {
-  const me = (page = { root, range: rangeParam(), site: "all", marking: null, data: null });
+  page?.stop();
+  const me = (page = Object.assign(pageBlocks(root, { overview: load }, () => ["#hm-hero"]),
+    { range: rangeParam(), site: "all", marking: null, data: null }));
   root.innerHTML = `
     <div class="pg pg-home">
       <section class="hm-hero" aria-label="今天">
@@ -44,25 +48,19 @@ export async function render(root) {
         </aside>
       </div>
     </div>`;
-  bindRange(root, (r) => { me.range = r; load(me); });
-  await load(me);
+  bindRange(root, (r) => { me.range = r; me.refresh(["overview"]); });
+  await me.refresh(["overview"]);
 }
 
 async function load(me) {
-  let data;
-  try {
-    data = await api(`/api/v1/overview?range=${me.range}`);
-  } catch (e) {
-    if (page === me) me.root.querySelector("#hm-hero").innerHTML = failBlock(e);
-    return;
-  }
-  if (page !== me) return;
+  const data = await me.fetch(`/api/v1/overview?range=${me.range}`);
+  if (!data) return;
   me.data = data;
   paint(me);
 }
 
 function paint(me) {
-  const $ = (id) => me.root.querySelector(id);
+  const $ = (id) => me.$(id);
   $("#hm-hero").innerHTML = hero(me.data, me.range);
   $("#hm-pulse").innerHTML = me.data.sites.map(siteCard).join("") || loadingBlock("还没有站点。去「设置」里添加一个。");
   $("#hm-watches").innerHTML = watchesPanel(me.data.watches);
@@ -118,7 +116,7 @@ function siteCard(s, i) {
 
 // ---------------------------------------------------------------- 待办
 function paintTodos(me) {
-  const el = me.root.querySelector("#hm-todos");
+  const el = me.$("#hm-todos");
   const todos = me.data.todos;
   const list = todos.filter((t) => me.site === "all" || t.domain === me.site);
   const groups = [0, 1, 2].map((p) => ({ p, items: list.filter((t) => t.priority === p) })).filter((g) => g.items.length);
@@ -201,7 +199,7 @@ function splitId(id) {
 async function afterMark(me, watch) {
   me.marking = null;
   if (!watch) return paintTodos(me);
-  await load(me);
+  await me.refresh(["overview"]);
 }
 
 // ---------------------------------------------------------------- 右栏

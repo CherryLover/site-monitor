@@ -9,7 +9,13 @@ from datetime import UTC, datetime, timedelta
 from app.core.sync import umami as umami_sync
 from app.upstream import UpstreamError
 from tests.fakes import upstream as F
-from tests.unit.test_umami_sync import DIM_ROWS_PER_DAY, PROP_ROWS_PER_DAY, drain, run_umami, utc_days_ago
+from tests.unit.sync.test_umami_sync import (
+    DIM_ROWS_PER_DAY,
+    PROP_ROWS_PER_DAY,
+    drain,
+    run_umami,
+    utc_days_ago,
+)
 
 RUNS = "/api/v1/sync/runs"
 REPORT_KEYS = {"summary", "mode", "scope", "range", "stats", "warnings", "tables"}

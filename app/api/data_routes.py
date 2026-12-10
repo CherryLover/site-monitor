@@ -16,7 +16,8 @@ from pydantic import BaseModel
 
 from app.api.site_routes import get_site
 from app.auth.deps import require_principal
-from app.core import opportunities, report, watch
+from app.core import report, watch
+from app.core.rules import opportunities
 from app.db import now_iso
 
 router = APIRouter(prefix="/api/v1/sites/{domain}", dependencies=[Depends(require_principal)])

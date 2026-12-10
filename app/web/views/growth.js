@@ -11,7 +11,7 @@
 // ============================================================================
 import { siteFromPath, state } from "/static/app.js";
 import {
-  api, bindRange, esc, failBlock, loadingBlock, num, pctText, rangeControl, rangeLabel, rangeParam, signed,
+  api, bindRange, esc, loadingBlock, num, pageBlocks, pctText, rangeControl, rangeLabel, rangeParam, signed,
   siteTabs, toneOf,
 } from "/static/ui.js";
 
@@ -32,6 +32,7 @@ const languageNames = displayNames("language");
 let page = null;
 
 export function stop() {
+  page?.stop();
   page = null;
 }
 
@@ -56,10 +57,11 @@ export async function render(root) {
     return;
   }
   const base = `/api/v1/sites/${encodeURIComponent(domain)}`;
-  const me = (page = { root, domain, base, range: rangeParam(), dim: "path" });
+  page?.stop();
+  const me = (page = Object.assign(pageBlocks(root, LOADERS, (n) => TARGETS[n]), { domain, base, range: rangeParam(), dim: "path" }));
   root.innerHTML = skeleton(me);
-  bindRange(root, (r) => { me.range = r; refresh(me, ["overview", "movers", "funnel", "market"]); });
-  await refresh(me, ["overview", "movers", "funnel", "market", "todos"]);
+  bindRange(root, (r) => { me.range = r; me.refresh(["overview", "movers", "funnel", "market"]); });
+  await me.refresh(["overview", "movers", "funnel", "market", "todos"]);
 }
 
 function skeleton(me) {
@@ -86,23 +88,13 @@ function skeleton(me) {
 const LOADERS = { overview: loadOverview, movers: loadMovers, funnel: loadFunnel, market: loadMarket, todos: loadTodos };
 const TARGETS = { overview: ["#gr-hero"], movers: ["#gr-movers"], funnel: ["#gr-funnel"], market: ["#gr-market"], todos: ["#gr-todos"] };
 
-async function refresh(me, names) {
-  await Promise.all(names.map((n) => LOADERS[n](me).catch((e) => {
-    if (page !== me) return;
-    TARGETS[n].forEach((sel) => { me.root.querySelector(sel).innerHTML = failBlock(e); });
-  })));
-}
-
-const fetchFor = async (me, path) => {
-  const data = await api(`${me.base}${path}`);
-  return page === me ? data : null;
-};
+const fetchFor = (me, path) => me.fetch(`${me.base}${path}`);
 
 // ---------------------------------------------------------------- overview：结论 + 指标 + 日访问 + 渠道 + 事件
 async function loadOverview(me) {
   const o = await fetchFor(me, `/growth/overview?range=${me.range}`);
   if (!o) return;
-  const $ = (id) => me.root.querySelector(id);
+  const $ = (id) => me.$(id);
   $("#gr-hero").innerHTML = hero(me, o);
   $("#gr-kpis").innerHTML = kpis(o.totals);
   $("#gr-daily").innerHTML = dailyChart(o);
@@ -227,7 +219,7 @@ function aiNote(ai) {
 async function loadMovers(me) {
   const d = await fetchFor(me, `/growth/dims/${me.dim}?range=${me.range}&limit=10`);
   if (!d) return;
-  const el = me.root.querySelector("#gr-movers");
+  const el = me.$("#gr-movers");
   const rows = [...d.movers.up, ...d.movers.down].sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
   const top = Math.max(1, ...rows.map((r) => Math.abs(r.delta)));
   el.innerHTML = `
@@ -239,7 +231,7 @@ async function loadMovers(me) {
     <p class="muted small">按访问的变化，涨、跌各取前 5。</p>`;
   el.querySelectorAll("[data-dim]").forEach((b) => b.addEventListener("click", () => {
     me.dim = b.dataset.dim;
-    refresh(me, ["movers"]);
+    me.refresh(["movers"]);
   }));
 }
 
@@ -263,7 +255,7 @@ async function loadFunnel(me) {
   const f = await fetchFor(me, `/growth/funnel?range=${me.range}&limit=10`);
   if (!f) return;
   const zero = f.pages.filter((p) => p.impressions > 0 && !p.clicks).length;
-  me.root.querySelector("#gr-funnel").innerHTML = `
+  me.$("#gr-funnel").innerHTML = `
     <h2>从搜索到下载</h2>
     <ol class="gr-steps">${steps(f.site).map(([label, v, note], i) => `
       <li class="pg-reveal" style="--i:${i}"><span class="muted small">${esc(label)}</span><b class="num">${num(v)}</b>
@@ -296,7 +288,7 @@ async function loadTodos(me) {
   const items = await fetchFor(me, "/opportunities");
   if (!items) return;
   const open = items.filter((o) => o.status === "open").sort((a, b) => a.priority - b.priority);
-  me.root.querySelector("#gr-todos").innerHTML = `
+  me.$("#gr-todos").innerHTML = `
     <h2>本站待办 <span class="num pg-accent">${open.length}</span></h2>
     ${open.slice(0, 3).map((o) => {
       const tone = PRIORITY_TONE[o.priority] || "muted";
@@ -326,7 +318,7 @@ async function loadMarket(me) {
   if (!d || !m) return;
   const max = Math.max(1, ...d.rows.map((r) => r.current.visits));
   const langs = m.languages.slice(0, 3).map((l) => `${nameOf(languageNames, l.language)} ${num(l.visits)}`).join(" · ");
-  me.root.querySelector("#gr-market").innerHTML = `
+  me.$("#gr-market").innerHTML = `
     <div class="pg-head"><h2>市场</h2><span class="muted small">访问 · 较上期</span></div>
     ${d.rows.map((r) => `<div class="pg-meter gr-market-row">
       <span>${esc(nameOf(regionNames, r.value))}</span>
