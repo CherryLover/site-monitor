@@ -14,6 +14,7 @@ from app.db import DB, now_iso
 from app.upstream import UpstreamError
 
 MAX_INSPECT_URLS = 300
+MAX_SITEMAPS = 50  # 含各级索引文件；防止索引互相引用读不完
 RETRY_DELAYS = (3, 10)  # 第 1、2 次重试前的等待秒数
 DEVICES = {"mobile": "手机", "desktop": "桌面"}
 BROWSER_UA = "Mozilla/5.0 (compatible; site-monitor/1.0; +https://github.com/CherryLover/site-monitor)"
@@ -32,22 +33,29 @@ async def retrying(fn, *args):
 
 
 # ---------------------------------------------------------------- 收录巡检
-async def sitemap_urls(clients: Clients, site: dict) -> list[str]:
+async def sitemap_urls(clients: Clients, site: dict) -> tuple[list[str], list[str]]:
+    """返回 (页面 URL, 读过的 sitemap 文件)。索引文件里的 <loc> 是下一级 sitemap，继续往下读，不当页面。"""
     maps = await clients.gsc().sitemaps(site["gsc_property"])
-    paths = [m["path"] for m in maps] or [f"https://{site['domain']}/sitemap.xml"]
+    files = [m["path"] for m in maps] or [f"https://{site['domain']}/sitemap.xml"]
     urls: list[str] = []
-    for p in paths:
-        r = await clients.http.get(p, headers={"User-Agent": BROWSER_UA}, timeout=30, follow_redirects=True)
-        if r.is_success:
-            urls += re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", r.text)
-    return list(dict.fromkeys(urls))[:MAX_INSPECT_URLS]
+    for f in files:  # 边读边追加：索引 → 子 sitemap
+        r = await clients.http.get(f, headers={"User-Agent": BROWSER_UA}, timeout=30, follow_redirects=True)
+        locs = re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", r.text) if r.is_success else []
+        if "<sitemapindex" in r.text:
+            files += [u for u in dict.fromkeys(locs) if u not in files][: MAX_SITEMAPS - len(files)]
+        else:
+            urls += locs
+    return list(dict.fromkeys(urls))[:MAX_INSPECT_URLS], files
 
 
 async def sync_inspections(db: DB, clients: Clients, site: dict, plan: dict) -> R.Report:
     if not site["gsc_property"]:
         return R.skip("未关联 Search Console 属性，跳过")
     plan["scope"] = f"读取 sitemap 里的全部 URL（最多 {MAX_INSPECT_URLS} 个），逐个调用 URL Inspection。"
-    gsc, urls = clients.gsc(), await sitemap_urls(clients, site)
+    gsc, (urls, files) = clients.gsc(), await sitemap_urls(clients, site)
+    # sitemap 文件不是页面：清掉以前误当页面巡检留下的记录
+    for f in files:
+        db.run("DELETE FROM inspections WHERE site_id = ? AND url = ?", site["id"], f)
     results = [await _inspect_one(db, gsc, site, url) for url in urls]
     failed = [r for r in results if r[3]]
     if urls and len(failed) == len(urls):

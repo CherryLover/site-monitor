@@ -52,17 +52,27 @@ def is_surge(cur: int, prev: int) -> bool:
 def surge_rule(db: DB, site_id: int, w: growth.Window) -> list[dict]:
     cur, prev = growth.event_counts(db, site_id, w.cur), growth.event_counts(db, site_id, w.prev)
     hits = [(e, n, prev.get(e, 0)) for e, n in sorted(cur.items()) if FAIL_EVENT.search(e)]
-    return [surge_item(e, n, p) for e, n, p in hits if is_surge(n, p)]
+    seen = {e: first_seen(db, site_id, e) for e, _, _ in hits}
+    return [
+        surge_item(e, n, p, seen[e] if seen[e] >= w.cur[0] else None) for e, n, p in hits if is_surge(n, p)
+    ]
 
 
-def surge_item(event: str, n: int, p: int) -> dict:
-    title = f"{event} 突然出现" if not p else f"{event} 比上期多了 {pct(n, p):g}%"
+def first_seen(db: DB, site_id: int, event: str) -> str:
+    sql = "SELECT MIN(date) d FROM umami_dim WHERE site_id = ? AND dim = 'event' AND value = ?"
+    return db.one(sql, site_id, event)["d"]
+
+
+def surge_item(event: str, n: int, p: int, since: str | None) -> dict:
+    """since = 本期内才首次上报的日期：可能是新问题，也可能只是刚加的埋点，数据分不清，两种可能都说出来。"""
+    title = f"{event} 比上期多了 {pct(n, p):g}%" if p else f"{event} 突然出现"
+    hint = "" if not since else f"如果是 {since[5:]} 前后才加的埋点，之前为 0 不代表没发生。"
     return item(
         f"surge:{event}",
         "surge",
         title,
-        f"{n} 次 · 上期 {p}",
-        f"用事件明细查看 {event} 的属性分布（文件类型、大小、错误码），确认是限制太严还是异常输入。",
+        f"{n} 次 · {since[5:]} 首次上报" if since else f"{n} 次 · 上期 {p}",
+        f"{hint}用事件明细查看 {event} 的属性分布（文件类型、大小、错误码），确认是限制太严还是异常输入。",
         "高" if n >= 20 else "中",
     )
 

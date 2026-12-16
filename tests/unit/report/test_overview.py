@@ -151,10 +151,13 @@ def todos_of(body: dict, domain: str) -> dict:
 def test_failure_event_surge(fleet):
     acme = todos_of(fleet.get(URL).json(), "acme.test")
     new = acme["surge:upload_rejected"]
-    assert new["title"] == "upload_rejected 突然出现" and new["evidence"] == "15 次 · 上期 0"
+    assert new["title"] == "upload_rejected 突然出现"
+    assert new["evidence"].startswith("15 次 · ") and new["evidence"].endswith("首次上报")
+    assert "才加的埋点" in new["action"]  # 上期为 0 也可能只是以前没埋
     assert (new["priority"], new["priority_label"], new["kind_label"]) == (0, "先处理", "新问题")
     grew = acme["surge:convert_error"]
     assert grew["title"] == "convert_error 比上期多了 60%" and grew["evidence"] == "16 次 · 上期 10"
+    assert "埋点" not in grew["action"]
     assert "surge:export_failed" not in acme  # +20% 不算突增
     assert "surge:convert_fail" in acme and "bug:convert_fail" not in acme  # 一件事只说一遍
 

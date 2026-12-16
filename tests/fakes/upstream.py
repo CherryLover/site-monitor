@@ -80,6 +80,7 @@ QUERIES = [  # (query, page, 每日展示, 排名, 每日点击, 国家)
     # 印尼语需求同样排名靠后，但站点已有 /id/ 版本，不应生成市场缺口
     ("pdf ke markdown", "/pdf/", 1, 40.0, 0, "idn"),
 ]
+SITEMAP = "sitemap.xml"  # GSC 里登记的 sitemap；测试可换成 sitemap-index.xml
 INSPECT = {
     "/": "Submitted and indexed",
     "/docx/": "Submitted and indexed",
@@ -354,7 +355,7 @@ def build(base_ref: dict) -> FastAPI:
         google_auth(request)
         return {
             "sitemap": [
-                {"path": f"{base()}/site/sitemap.xml", "contents": [{"submitted": "6", "indexed": "0"}]}
+                {"path": f"{base()}/site/{SITEMAP}", "contents": [{"submitted": "6", "indexed": "0"}]}
             ]
         }
 
@@ -408,6 +409,14 @@ def build(base_ref: dict) -> FastAPI:
         return {"record": {"key": {"origin": (await request.json())["origin"]}}}
 
     # ------------------------------------------------------------ 被监控的站点
+    @app.get("/site/sitemap-index.xml")
+    async def sitemap_index():
+        # 故意把自己也列进去：读的人不能死循环
+        locs = "".join(
+            f"<sitemap><loc>{base()}/site/{f}</loc></sitemap>" for f in ("sitemap.xml", "sitemap-index.xml")
+        )
+        return Response(f"<sitemapindex>{locs}</sitemapindex>", media_type="application/xml")
+
     @app.get("/site/sitemap.xml")
     async def sitemap():
         locs = "".join(f"<url><loc>https://{DOMAIN}{p}</loc></url>" for p in INSPECT)

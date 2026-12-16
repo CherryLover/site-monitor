@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+from app.core.sync import google as google_sync
 from app.core.sync import umami as umami_sync
 from app.upstream import UpstreamError
 from tests.fakes import upstream as F
@@ -107,6 +108,34 @@ def test_inspections_report_lists_every_url_including_failures(ready):
     assert rows["/new/"][1:3] == ["URL is unknown to Google", "2026-11-01"]
     assert rows["/flaky/"][1] == "失败" and "503" in rows["/flaky/"][3]
     assert rep["warnings"] == [f"/flaky/ 巡检失败（{rows['/flaky/'][3]}），旧记录保留"]
+
+
+def test_inspections_follow_sitemap_index(ready, monkeypatch):
+    """GSC 登记的是索引文件：要读到下一级的页面，且清掉以前误当页面的 sitemap 记录。"""
+    db = ready.app.state.db
+    child = db.one("SELECT url FROM inspections LIMIT 1")["url"]  # 借一条真实记录的 site_id
+    site = db.one("SELECT site_id FROM inspections WHERE url = ?", child)["site_id"]
+    files = []
+    real = google_sync.sitemap_urls
+
+    async def spy(clients, s):
+        urls, got = await real(clients, s)
+        files.extend(got)
+        for f in got:
+            db.run(
+                "INSERT INTO inspections (site_id, url, coverage, checked_at) VALUES (?, ?, 'x', 'x')",
+                site,
+                f,
+            )
+        return urls, got
+
+    monkeypatch.setattr(google_sync, "sitemap_urls", spy)
+    monkeypatch.setattr(F, "SITEMAP", "sitemap-index.xml")
+    ready.post(f"/api/v1/sites/{F.DOMAIN}/sync?kind=inspections")
+    drain(ready)
+    assert stats(latest(ready, "inspections")["report"])["URL 数"] == len(F.INSPECT)
+    assert [f.rsplit("/", 1)[1] for f in files] == ["sitemap-index.xml", "sitemap.xml"]
+    assert not db.all("SELECT url FROM inspections WHERE url LIKE '%.xml'")
 
 
 def test_inspections_warns_when_sitemap_is_tiny(ready, monkeypatch):
