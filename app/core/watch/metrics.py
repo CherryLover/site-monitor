@@ -78,8 +78,8 @@ def path(url: str) -> str:
 
 
 # ---------------------------------------------------------------- GSC 度量
-def query_stats(db, sid: int, query: str, lo: str, hi: str) -> dict:
-    rows = db.all(
+def query_rows(db, sid: int, query: str, lo: str, hi: str) -> list[dict]:
+    return db.all(
         "SELECT page, SUM(impressions) i, SUM(clicks) c, SUM(position * impressions) pw FROM gsc_rows "
         "WHERE site_id = ? AND query = ? AND date BETWEEN ? AND ? GROUP BY page ORDER BY i DESC",
         sid,
@@ -87,7 +87,17 @@ def query_stats(db, sid: int, query: str, lo: str, hi: str) -> dict:
         lo,
         hi,
     )
-    return gsc_summary(rows)
+
+
+def query_stats(db, sid: int, query: str, lo: str, hi: str) -> dict:
+    return gsc_summary(query_rows(db, sid, query, lo, hi))
+
+
+def rivalry_stats(db, sid: int, query: str, lo: str, hi: str) -> dict:
+    """抢词的口径：只算与头部页面同语言的页面，和生成机会的规则一致。"""
+    rows = query_rows(db, sid, query, lo, hi)
+    lang = markets.path_language(rows[0]["page"]) if rows else None
+    return gsc_summary([r for r in rows if markets.path_language(r["page"]) == lang])
 
 
 def page_stats(db, sid: int, page: str, lo: str, hi: str) -> dict:
@@ -166,7 +176,7 @@ async def gsc_measure(ctx: Ctx, w: dict) -> Result:
     elif kind == "gap":
         stats, rule = (lambda lo, hi: query_stats(db, sid, rest, lo, hi)), position_rule(30, 5, 5)
     else:  # cannibal
-        stats, rule = (lambda lo, hi: query_stats(db, sid, rest, lo, hi)), share_rule
+        stats, rule = (lambda lo, hi: rivalry_stats(db, sid, rest, lo, hi)), share_rule
     before = stats(b_lo, b_hi)
     if not days:
         text = f"基线：{baseline_text(before)}；修复后的搜索数据还没到（GSC 延迟约 2–3 天）"

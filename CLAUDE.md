@@ -43,6 +43,7 @@ site-monitor/
 
 ## 变更日志
 
+- 2026-12-16 抢词规则只比较同一语言的页面（/en/ 与 /zh/ 同时出现不算抢词），主页面改选展示最多的，不再选少量展示碰巧排前的。
 - 2026-12-16 收录巡检会沿 sitemap 索引往下读（之前把子 sitemap 当页面，matter-learn 194 页一页没查）；surge 区分「本期才首次上报」，提示可能只是新埋点。
 - 2026-12-10 整理：规则收进 core/rules/（opportunities / growth / markets）；tests/unit 按 access / sync / report 分目录；前端区块页统一走 ui.pageBlocks；新增 e2e/test_pages 页面渲染兜底。
 - 2026-12-10 增长规则（surge / drop / leak）并入机会清单与观察期：单站待办与总览一致，均可「去处理」进入观察。

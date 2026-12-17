@@ -1,6 +1,7 @@
 # 同步 → 落库 → 报表口径 → 机会规则，整条数据链路
 from __future__ import annotations
 
+from app.core.rules.opportunities import search_rules
 from tests.fakes import upstream as F
 
 S = f"/api/v1/sites/{F.DOMAIN}"
@@ -73,6 +74,29 @@ def test_every_opportunity_rule_fires(ready):
     assert "rank:q:office to markdown" in keys and "cannibal:word to markdown" in keys
     assert "rank:p:https://acme.test/guides/compare/" in keys
     assert all(o["status"] == "open" for o in opps)
+
+
+def test_cannibal_compares_pages_within_one_language():
+    def q(*pages):
+        rows = [{"page": f"https://acme.test{p}", "impressions": i, "position": pos} for p, i, pos in pages]
+        total = sum(r["impressions"] for r in rows)
+        return {
+            "query": "sdk",
+            "brand": False,
+            "impressions": total,
+            "position": 15.0,
+            "clicks": 0,
+            "pages": rows,
+        }
+
+    def cannibal(*pages):
+        return [o for o in search_rules([q(*pages)], []) if o["type"] == "cannibal"]
+
+    # 英文页和中文页同时出现：不是抢词
+    assert cannibal(("/en/sdk/", 39, 15.7), ("/zh/resources/", 6, 12.3)) == []
+    # 同语言才算；主页面选展示最多的，而不是少量展示碰巧排前的
+    [o] = cannibal(("/en/sdk/", 39, 15.7), ("/en/resources/", 6, 12.3), ("/zh/resources/", 6, 2.0))
+    assert "确定 /en/sdk/ 为主页面" in o["action"] and "/zh/" not in o["evidence"]
 
 
 def test_opportunity_status_roundtrip(ready):

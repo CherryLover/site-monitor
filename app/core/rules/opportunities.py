@@ -8,6 +8,8 @@
 # ============================================================================
 from __future__ import annotations
 
+from collections import defaultdict
+
 from app.core import report, watch
 from app.core.rules import growth, item, markets
 from app.db import DB, now_iso
@@ -39,6 +41,16 @@ TRIAGE = {
 
 
 # ---------------------------------------------------------------- 搜索类规则
+def rivals(pages: list[dict]) -> list[dict]:
+    """同一语言里互相抢词的页面，展示多的在前；不同语言版本各有各的读者，不算抢词。"""
+    groups = defaultdict(list)
+    for p in pages:
+        if p["impressions"] >= 3:
+            groups[markets.path_language(p["page"])].append(p)
+    biggest = max(groups.values(), key=lambda g: (len(g) > 1, sum(p["impressions"] for p in g)), default=[])
+    return sorted(biggest, key=lambda p: -p["impressions"])
+
+
 def search_rules(qs: list[dict], pages: list[dict]) -> list[dict]:
     out = []
     nonbrand = [q for q in qs if not q["brand"]]
@@ -55,19 +67,18 @@ def search_rules(qs: list[dict], pages: list[dict]) -> list[dict]:
                     "高" if q["impressions"] >= 100 else "中",
                 )
             )
-        strong = [p for p in q["pages"] if p["impressions"] >= 3]
+        strong = rivals(q["pages"])
         if len(strong) >= 2 and q["impressions"] >= 10:
             ev = " · ".join(
                 f"{report.url_path(p['page'])} {p['impressions']} 展示 #{p['position']}" for p in strong[:3]
             )
-            best = min(strong, key=lambda p: p["position"])
             out.append(
                 item(
                     f"cannibal:{q['query']}",
                     "cannibal",
                     q["query"],
                     ev,
-                    f"多个页面在抢同一个词。确定 {report.url_path(best['page'])} 为主页面，其余页面弱化该词并链接过去。",
+                    f"多个页面在抢同一个词。确定 {report.url_path(strong[0]['page'])} 为主页面，其余页面弱化该词并链接过去。",
                     "中",
                 )
             )

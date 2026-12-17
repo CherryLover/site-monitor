@@ -37,15 +37,17 @@ LANG_NAME = {
 LOCALE_SEGMENT = re.compile(r"^([a-z]{2})(?:[-_][a-z]{2,4})?$", re.I)
 
 
+def path_language(url: str) -> str | None:
+    """URL 第一段的语言目录（/zh/… → zh）；没有语言目录返回 None。"""
+    m = LOCALE_SEGMENT.match(urlparse(url).path.strip("/").split("/")[0])
+    lang = m.group(1).lower() if m else None
+    return lang if lang in LANG_NAME else None
+
+
 def covered_languages(db: DB, site_id: int) -> set[str]:
     """站点已有的语言：根目录算英语，再加上 sitemap 里出现过的语言前缀目录。"""
-    langs = {"en"}
-    for r in db.all("SELECT url FROM inspections WHERE site_id = ?", site_id):
-        first = urlparse(r["url"]).path.strip("/").split("/")[0]
-        m = LOCALE_SEGMENT.match(first)
-        if m and m.group(1).lower() in LANG_NAME:
-            langs.add(m.group(1).lower())
-    return langs
+    rows = db.all("SELECT url FROM inspections WHERE site_id = ?", site_id)
+    return {"en"} | {lang for r in rows if (lang := path_language(r["url"]))}
 
 
 def language_demand(db: DB, site_id: int, lo: str, hi: str, is_brand) -> dict[str, dict]:
